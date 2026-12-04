@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Runs every Afterglow saver in a ReactOS guest, headless, and records what it did: the Screen Saver list, each saver's monitor preview,
+# Runs every Afterglow saver (the six and Afterglow Logon) in a ReactOS guest, headless, and records what it did: the Screen Saver list, each saver's monitor preview,
 # its settings dialog, a full-screen run ended by a key and again by the mouse, its frame rate and its memory, and the Collection starting
 # by itself after the idle timeout.
 #
@@ -30,10 +30,12 @@ RL_CHECKOUTS = [
 	Path.home() / "source/liminal-hq-labs/reactos-liminal",
 	Path.home() / "source/worktrees/reactos-liminal/full-look",
 ]
-SCR_FILES = ["AGMAZE.SCR", "AGCRACK.SCR", "AGTWILIT.SCR", "AGINK.SCR", "AGCOLLCT.SCR", "AGQUILL.SCR"]
+SCR_FILES = ["AGMAZE.SCR", "AGCRACK.SCR", "AGTWILIT.SCR", "AGINK.SCR", "AGCOLLCT.SCR", "AGQUILL.SCR", "AGLOGON.SCR"]
 STARTUP = "Documents and Settings/All Users/Start Menu/Programs/Startup/pack.cmd"
 
-# What the Screen Saver list shows, in the order the guest lists it (the combo box's rows are 13 pixels apart, the first at y 253).
+# What the Screen Saver list shows, in the order the guest lists it (the combo box's rows are 13 pixels apart, the first at y 253). The
+# list is sorted by file name, so Afterglow Logon (the seventh saver, SAV-D92) sits between Ink and Maze, and Quill is ninth; a base
+# image that still has ReactOS's own Logon ScreenSaver lists it after Blank screen and moves nothing above it.
 SAVERS = [
 	("collection", "Afterglow Collection", "AGCOLLCT.SCR"),
 	("cracktro", "Afterglow Cracktro", "AGCRACK.SCR"),
@@ -41,8 +43,9 @@ SAVERS = [
 	("maze", "Afterglow Maze", "AGMAZE.SCR"),
 	("twilight", "Afterglow Twilight", "AGTWILIT.SCR"),
 	("ghostwriter", "Quill Ghostwriter", "AGQUILL.SCR"),
+	("logon", "Afterglow Logon", "AGLOGON.SCR"),
 ]
-ROW = {"collection": 266, "cracktro": 279, "ink": 292, "maze": 305, "twilight": 318, "ghostwriter": 357}
+ROW = {"collection": 266, "cracktro": 279, "ink": 292, "logon": 305, "maze": 318, "twilight": 331, "ghostwriter": 357}
 # Display Properties opens in a different place from one boot to the next, so these are for the dialog with its top left corner at the
 # screen's, and `find_dialog` measures how far this boot's dialog is from there by matching the tab row (`tabs.png`).
 COMBO, SETTINGS, PREVIEW, OK_BUTTON = (110, 234), (229, 234), (312, 234), (185, 425)
@@ -299,6 +302,16 @@ def main() -> int:
 			if len(parts) >= 7:
 				rates[parts[0]] = {"start_ms": int(parts[2]), "frames_per_second": int(parts[6]) / 10}
 	results["frame_rate_flat_out"] = rates
+	# Afterglow Logon (SAV-D89): it must start, draw something and end on input (the loop above), and cost at most about 3% of a core, which
+	# is a flat-out rate of at least 330 frames a second at its 10 frame cap.
+	logon = results.get("logon")
+	if logon is not None:
+		logon["verdict"] = {
+			"previews": logon.get("preview_nonblank", 0) > 0.002,
+			"full_screen_ended_by_key": logon.get("tabs_after_key", 1) < 0.1,
+			"full_screen_ended_by_mouse": logon.get("tabs_after_mouse", 1) < 0.1,
+			"flat_out_at_least_330": rates.get("Logon", {}).get("frames_per_second", 0) >= 330,
+		}
 	(args.out / "results.json").write_text(json.dumps({"results": results, "events": events}, indent="\t"))
 	vm.overlay.unlink(missing_ok=True)
 	disk.unlink(missing_ok=True)

@@ -30,7 +30,7 @@ for arch in "${arches[@]}"; do
 			exit 1
 		}
 	done
-	for name in AGMAZE AGCRACK AGTWILIT AGINK AGCOLLCT AGQUILL; do
+	for name in AGMAZE AGCRACK AGTWILIT AGINK AGCOLLCT AGQUILL AGLOGON; do
 		first="$work/${copies[0]}/out/$arch/$name.SCR"
 		for copy in "${copies[@]:1}"; do
 			if ! cmp -s "$first" "$work/$copy/out/$arch/$name.SCR"; then
@@ -39,5 +39,5 @@ for arch in "${arches[@]}"; do
 			fi
 		done
 	done
-	echo "ok repro win32 $arch: six files byte-identical across ${#copies[@]} directories ($(cat "$work/${copies[0]}/out/$arch/"*.SCR | sha256sum | cut -d' ' -f1))"
+	echo "ok repro win32 $arch: seven files byte-identical across ${#copies[@]} directories ($(cat "$work/${copies[0]}/out/$arch/"*.SCR | sha256sum | cut -d' ' -f1))"
 done

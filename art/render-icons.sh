@@ -16,7 +16,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-declare -A files=([maze]=agmaze [cracktro]=agcrack [twilight]=agtwilit [ink]=agink [collection]=agcollct [quill]=agquill)
+declare -A files=([maze]=agmaze [cracktro]=agcrack [twilight]=agtwilit [ink]=agink [collection]=agcollct [quill]=agquill [logon]=aglogon)
 out=platforms/win32/res
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT

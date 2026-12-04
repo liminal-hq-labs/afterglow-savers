@@ -104,6 +104,7 @@ pub extern "C" fn start() -> ! {
 		SaverKind::Maze,
 		SaverKind::Collection,
 		SaverKind::Ghostwriter,
+		SaverKind::Logon,
 	] {
 		measure(kind, &mut text);
 	}

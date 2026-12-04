@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+	The logon icon, 48 px master.
+
+	(c) Copyright 2026 Liminal HQ, Scott Morris
+	SPDX-License-Identifier: Apache-2.0 OR MIT
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+	<defs>
+		<filter id="logon-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1"/></filter>
+		<clipPath id="logon-c1"><path d="M13 5 H35 a8 8 0 0 1 8 8 V35 a8 8 0 0 1 -8 8 H13 a8 8 0 0 1 -8 -8 V13 a8 8 0 0 1 8 -8 Z" clip-rule="evenodd"/></clipPath>
+		<linearGradient id="logon-g1f25547a4562" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2554"/><stop offset="1" stop-color="#7a4562"/></linearGradient>
+		<clipPath id="logon-c2"><path d="M13 5.75 H35 a7.25 7.25 0 0 1 7.25 7.25 V35 a7.25 7.25 0 0 1 -7.25 7.25 H13 a7.25 7.25 0 0 1 -7.25 -7.25 V13 a7.25 7.25 0 0 1 7.25 -7.25 Z" clip-rule="evenodd"/></clipPath>
+		<clipPath id="logon-c3"><path d="M6 31 A18 18 0 0 1 42 31 Z" clip-rule="evenodd"/></clipPath>
+		<linearGradient id="logon-g423762362e51" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#423762"/><stop offset="1" stop-color="#362e51"/></linearGradient>
+		<clipPath id="logon-c4"><path d="M11 31 A13 13 0 0 1 37 31 Z" clip-rule="evenodd"/></clipPath>
+		<linearGradient id="logon-g5b4c884e4175" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b4c88"/><stop offset="1" stop-color="#4e4175"/></linearGradient>
+		<clipPath id="logon-c5"><path d="M16 31 A8 8 0 0 1 32 31 Z" clip-rule="evenodd"/></clipPath>
+		<linearGradient id="logon-g937adb856fc6" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#937adb"/><stop offset="1" stop-color="#856fc6"/></linearGradient>
+	</defs>
+	<ellipse cx="25" cy="43.4" rx="16" ry="1.5" fill="#0a1230" opacity="0.3" filter="url(#logon-blur)"/>
+	<path d="M13 5 H35 a8 8 0 0 1 8 8 V35 a8 8 0 0 1 -8 8 H13 a8 8 0 0 1 -8 -8 V13 a8 8 0 0 1 8 -8 Z" fill="#4a4580"/><g clip-path="url(#logon-c1)"><path d="M13 5 H35 a8 8 0 0 1 8 8 V35 a8 8 0 0 1 -8 8 H13 a8 8 0 0 1 -8 -8 V13 a8 8 0 0 1 8 -8 Z" fill="url(#logon-g1f25547a4562)" transform="translate(1 1)"/></g>
+	<g clip-path="url(#logon-c1)"><path d="M13 5 H35 a8 8 0 0 1 8 8 V35 a8 8 0 0 1 -8 8 H13 a8 8 0 0 1 -8 -8 V13 a8 8 0 0 1 8 -8 Z" fill="none" stroke="#655fa8" stroke-width="1.5"/></g>
+	<g clip-path="url(#logon-c2)">
+	<path d="M6 31 A18 18 0 0 1 42 31 Z" fill="#53457c" fill-rule="evenodd"/><g clip-path="url(#logon-c3)"><path d="M6 31 A18 18 0 0 1 42 31 Z" fill="url(#logon-g423762362e51)" fill-rule="evenodd" transform="translate(1 1)"/></g>
+	<path d="M11 31 A13 13 0 0 1 37 31 Z" fill="#6d5ba3" fill-rule="evenodd"/><g clip-path="url(#logon-c4)"><path d="M11 31 A13 13 0 0 1 37 31 Z" fill="url(#logon-g5b4c884e4175)" fill-rule="evenodd" transform="translate(1 1)"/></g>
+	<path d="M16 31 A8 8 0 0 1 32 31 Z" fill="#a78bfa" fill-rule="evenodd"/><g clip-path="url(#logon-c5)"><path d="M16 31 A8 8 0 0 1 32 31 Z" fill="url(#logon-g937adb856fc6)" fill-rule="evenodd" transform="translate(1 1)"/></g>
+	<path d="M5 31 H43 V48 H5 Z" fill="#0a1230" fill-rule="evenodd"/>
+	<path d="M9 34 H39 V36 H9 Z" fill="#1f2554" fill-rule="evenodd"/>
+	<path d="M8 30.5 H40 V32 H8 Z" fill="#ffe7c4" fill-rule="evenodd"/>
+	</g>
+</svg>

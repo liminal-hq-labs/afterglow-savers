@@ -74,6 +74,12 @@ path = "src/bin/agquill.rs"
 test = false
 bench = false
 
+[[bin]]
+name = "aglogon"
+path = "src/bin/aglogon.rs"
+test = false
+bench = false
+
 # The test stand-in for the Display applet's preview pane; build.sh does not ship it.
 [[bin]]
 name = "bandcheck"

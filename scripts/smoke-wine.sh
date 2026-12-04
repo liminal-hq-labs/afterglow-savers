@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ ${#sizes[@]} -gt 0 ] || sizes=(1024x768)
-[ ${#savers[@]} -gt 0 ] || savers=(agmaze agcrack agtwilit agink agcollct agquill)
+[ ${#savers[@]} -gt 0 ] || savers=(agmaze agcrack agtwilit agink agcollct agquill aglogon)
 [ ${#arches[@]} -gt 0 ] || arches=(i586 x86_64)
 
 for tool in wine Xvfb xdotool import magick; do
@@ -152,6 +152,7 @@ key_of() {
 	agink) echo Ink ;;
 	agcollct) echo Collection ;;
 	agquill) echo Ghostwriter ;;
+	aglogon) echo Logon ;;
 	esac
 }
 
@@ -331,6 +332,13 @@ for size in "${sizes[@]}"; do
 			wait_gone "$pid" 10 || fail "$upper /c ($arch, $size) did not close on OK"
 			speed="$(registry_value "$(key_of "$name")" Speed || true)"
 			[ "$speed" = "0x96" ] || fail "$upper /c ($arch, $size) lost Speed 150: read '$speed'"
+			if [ "$name" = aglogon ]; then
+				# The logon saver has no palette and the plain dialog; its own defaults (a frame cap of 10, no sound) are what OK writes.
+				[ "$(registry_value Logon MaxFps || true)" = "0xa" ] || fail "$upper /c ($arch, $size) wrote MaxFps '$(registry_value Logon MaxFps || true)', not 10"
+				[ -z "$(registry_value Logon Palette || true)" ] || fail "$upper /c ($arch, $size) wrote a Palette"
+				echo "ok $upper /c $arch $size: the plain dialog opened, OK wrote the registry, kept Speed 150 and MaxFps 10, and no Palette"
+				continue
+			fi
 			[ -n "$(registry_value "$(key_of "$name")" Palette || true)" ] || fail "$upper /c ($arch, $size) wrote no Palette"
 			echo "ok $upper /c $arch $size: dialog opened, OK wrote the registry and kept Speed 150"
 			sleep 2
@@ -342,7 +350,7 @@ for size in "${sizes[@]}"; do
 		done
 
 		# /p: a small parent window with the saver drawing inside it, which the saver leaves when the parent goes.
-		for name in agink agtwilit; do
+		for name in agink agtwilit aglogon; do
 			[[ " ${savers[*]} " == *" $name "* ]] || continue
 			upper="$(tr '[:lower:]' '[:upper:]' <<<"$name")"
 			wine "$(wine_path "$dir/previewhost.exe")" "$(wine_path "$dir/$upper.SCR")" >/dev/null 2>&1 &

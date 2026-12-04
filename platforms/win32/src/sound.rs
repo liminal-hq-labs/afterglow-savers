@@ -21,6 +21,10 @@ const RAMP: usize = 220;
 
 /// Whether a full-screen run plays sound, and at what rate (before the device's own say) and volume (0 to 1).
 pub fn plan(settings: &Settings) -> Option<(u32, f32)> {
+	// The logon saver is silent whatever its settings say (SAV-D86): no wave device is ever opened.
+	if settings.kind == savers_core::settings::SaverKind::Logon {
+		return None;
+	}
 	let volume = settings.get(Key::Volume);
 	if settings.get(Key::Sound) == 0 || volume == 0 {
 		return None;
@@ -80,6 +84,15 @@ mod tests {
 		let scene = Box::new(Twilight::new(&settings, 7, CUE_SIZE.0, CUE_SIZE.1));
 		let score = savers_core::audio::score_for(SaverKind::Twilight, &settings, 7, 22_050).expect("twilight has a score");
 		Feeder::new(score, &settings, 22_050, volume, scene)
+	}
+
+	#[test]
+	fn the_logon_saver_never_plays_sound() {
+		let mut settings = Settings::defaults(SaverKind::Logon);
+		settings.set(Key::Sound, 1);
+		settings.set(Key::Volume, 100);
+		assert!(plan(&settings).is_none());
+		assert!(plan(&Settings::defaults(SaverKind::Ink)).is_some());
 	}
 
 	#[test]

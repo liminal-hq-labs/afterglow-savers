@@ -196,6 +196,7 @@ A seventh, cheap saver for an idle logon screen (SAV-D85). It continues the boot
 | `Speed` | 100 |
 | `Seed` | 0 (the seed only picks the starting point on the drift and the breathing phases) |
 
+- **Settings dialog.** The plain dialog (§9): the Afterglow one needs a palette, which `Logon` does not have (SAV-D92). It lists the common settings that apply, `NameLine`, and the frame caps 10, 15, 20 and 30.
 - **Name line** (`NameLine`, default 1). "Afterglow" with "FOR REACTOS" under it, in the boot logo's wordmark, drawn once at start into an alpha mask. It is a descriptive name, not a ReactOS logo, and says nothing about the project's status (the logon banner does). It moves every 90 seconds (scenes.md).
 - **Budgets** (SAV-D89), each a check in the repository or in the pull request that adds the scene:
 
