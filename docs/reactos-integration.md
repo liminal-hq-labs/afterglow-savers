@@ -12,6 +12,7 @@ How reactos-liminal would build the Afterglow savers and install them in its ima
 | `AGINK.SCR` | Afterglow Ink | yes | yes | inherited |
 | `AGCOLLCT.SCR` | Afterglow Collection | yes | yes | inherited (none selected, SAV-D57) |
 | `AGQUILL.SCR` | Quill Ghostwriter | no | no | **only here**, never selected (SAV-D22) |
+| `AGLOGON.SCR` | Afterglow Logon | no | no | not in reactos-liminal's recipes; Afterglow for ReactOS ships it (below, SAV-D90) |
 
 All go to `ReactOS/system32`, where the Display applet's list looks (docs/reactos-scr.md). The i586 builds are the ones for the image; the x86_64 builds are for 64-bit Windows and are not used.
 
@@ -93,3 +94,14 @@ Findings for the image builds:
 - ReactOS's Display applet ticks "Ask for password on resume" by default, and choosing OK writes `ScreenSaverIsSecure` `"1"`; Winlogon's secure-desktop code is unfinished (its own FIXME), so the Collection ended on a key with no lock screen. Nothing to fix here; a person who ticks nothing gets the same.
 - The monitor preview is stopped while Settings is open (the applet kills it) and restarts after; the black monitor behind the dialog in the screenshots is that, not a fault.
 - Not verified: sound (the AC97 capture does not line up in time with the run), the Afterglow full and compact images, a real Pentium III.
+
+## Afterglow for ReactOS and `AGLOGON.SCR` (SAV-D90)
+
+The Afterglow for ReactOS fork (the ReactOS 0.4.16 tree with Afterglow's changes) ships `AGLOGON.SCR`, the logon-screen saver, as a **built file committed in its repository**: a manifest pins this repository's commit, the SHA-256 of the source tar GitHub serves for it and the SHA-256 and size of the output, and the fork's CI rebuilds the file from that source and compares the bytes. The fork's ISO build reads only the committed file and needs no Rust toolchain. The contract on this side:
+
+- `scripts/build-scr.sh OUT_DIR` writes `AGLOGON.SCR` as a seventh file beside the six, and lists it in `SHA256SUMS`. The script's file list and `scripts/check-archive-build.sh` follow.
+- The output stays byte-identical in any directory and from a source tar, as for the others, so the pin holds; a rebuild at the pinned commit must give the manifest's SHA-256.
+- The file is a standalone program: no shared libraries, imports from `platforms/win32/imports.allow` only, licensed `Apache-2.0 OR MIT` (the licence texts and copyright line travel with the disc).
+- A pin may name a commit on an unmerged branch of this repository (GitHub serves a tar for any commit); the fork moves it to the merge commit afterwards, and the output's SHA-256 does not change.
+
+reactos-liminal's `[builds.afterglow-savers]` keeps listing only the outputs it names, so the seventh file does nothing there. Selecting the saver at the logon screen, and the Winlogon change it needs, are in the fork ([reactos-scr.md](reactos-scr.md#at-the-logon-screen)).

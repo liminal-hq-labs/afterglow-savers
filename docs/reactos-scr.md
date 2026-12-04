@@ -61,3 +61,24 @@ So the registry values a preset image needs are, under `HKCU\Control Panel\Deskt
 - Keep `/p` cheap: the preview runs in a tiny window beside a dialog the user is working in, so it renders small, at a low frame rate, and checks that its parent still exists.
 - Put string 1 and an icon in every file; build the settings dialog at run time (SAV-D9).
 - Name the files in 8.3 form with no spaces (SAV-D1).
+
+## At the logon screen
+
+Read from the same ReactOS 0.4.16 sources; read, not yet run in a guest. A stock 0.4.16 cannot run a saver at the logon screen, and the Afterglow fork adds the missing path for `AGLOGON.SCR` (SAV-D86, SAV-D90).
+
+**Two triggers, both ending in Winlogon's `DispatchSAS`.**
+
+- **win32k's idle timer.** `DoTheScreenSaver` (`win32ss/user/ntuser/input.c`), called every second by `HungAppSysTimerProc`, posts `LN_START_SCREENSAVE` to Winlogon's SAS window once input has been idle longer than `gspv.iScrSaverTimeout`, unless a saver process is already running. That value comes from `SpiLoadTimeOut` (`sysparams.c`), which is 0 unless `SCRNSAVE.EXE` exists and is non-empty in the current user's `Control Panel\Desktop`; otherwise it is `ScreenSaveTimeOut` (600 seconds by default). `ScreenSaveActive` is not consulted on this path.
+- **Winlogon's own thread.** `ScreenSaverThreadMain` (`screensaver.c`) is created by `InitializeScreenSaver`, whose only caller is `HandleLogon`, after the shell starts. It begins with `ImpersonateLoggedOnUser(Session->UserToken)`. It never runs while nobody is logged on.
+
+**Why it fails.** `StartScreenSaver` calls `ImpersonateLoggedOnUser(Session->UserToken)` first. `HandleLogoff` closes and clears that token, and it is null at boot, so with nobody logged on the call fails and the function ends; win32k would post the start again every second. Even past that call, `CreateProcessAsUserW` is given `WinSta0\Default` (with a `FIXME` about the secure desktop), while the logon screen is `WinSta0\Winlogon`, so the saver would never be seen. `.DEFAULT` is the registry hive of `HKU\S-1-5-18`, SYSTEM's `HKEY_CURRENT_USER` (`cmsysini.c`).
+
+**What is not there.** `hivedef.inf` sets `ScreenSaveActive` `"0"`, `ScreenSaverIsSecure` `"1"` and `ScreenSaveTimeOut` `"600"` for `.DEFAULT` and no `SCRNSAVE.EXE`. msgina's `WlxScreenSaverNotify` always answers yes with `*pSecure` false (the real code is `#if 0`). The stock `logon.scr` ("Logon ScreenSaver", a ReactOS logo jumping about every ten seconds) is installed and selected by nothing. Installed systems log on automatically as Administrator by default, so the logon screen is reached after Log Off, with Shift held, or once auto-logon is off. Upstream `master` has no change to `screensaver.c` or `sas.c` since 0.4.16.
+
+**What the Afterglow fork changes** (decisions SHELL-19 to SHELL-27 in its own repository; the saver needs nothing beyond what is below):
+
+- **A logged-off path in `StartScreenSaver`.** With no user token it skips the impersonation, reads `HKEY_CURRENT_USER` as SYSTEM (which is `.DEFAULT`), and starts the saver with `CreateProcessW` on `WinSta0\Winlogon` at idle priority, with `STARTF_SCREENSAVER`. The logged-on path does not change.
+- **A stale-start guard.** A start message queued while a saver was starting must not relaunch it just after a key dismissed it, so `StartScreenSaver` returns when the idle time is under the timeout.
+- **The default.** `SCRNSAVE.EXE` (`REG_SZ`, as `StartScreenSaver` rejects `REG_EXPAND_SZ`), `ScreenSaveActive` `"1"` and `ScreenSaverIsSecure` `"0"` for `.DEFAULT` only, from the `RegistrationPhase2` section of `syssetup.inf`, which runs as SYSTEM after the Default User hive is saved: a new user does not inherit it. The timeout stays 600 seconds.
+
+**Consequences for `AGLOGON.SCR`.** It runs as SYSTEM, with no user profile, so it reads settings from `HKEY_USERS\.DEFAULT`, plays no sound, writes nothing and uses no file or other window. It is killed at any instant by `TerminateProcess` on the first key or mouse activity, as every saver is. Not yet verified in a guest: that a SYSTEM process can create its window on `WinSta0\Winlogon`, and that the logon dialog repaints and takes input when the saver ends.

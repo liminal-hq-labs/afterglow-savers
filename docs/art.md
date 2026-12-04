@@ -35,9 +35,30 @@ Each saver's icon is an SVG master in `art/masters/`, drawn in Afterglow's icon 
 | Ink | Two marbled swirls folding into each other |
 | Collection | The four motifs as four quarter tiles |
 | Quill Ghostwriter | A gold nib on a navy page (a placeholder until Quill's own art is used) |
+| Logon | Three stepped arcs over a horizon line, with no sun disc (`art/masters/aglogon.svg`, to `platforms/win32/res/aglogon.ico`) |
 
 `QUILLGW.SCR`, the Windows 3.x edition, has its own icon in the sixteen standard Windows colours (SAV-D50): a gold nib writing the last line on a navy page with a folded corner, 32 and 16 pixels, drawn as pixels in the style of Quill's `QUILL31.ICO`. `art/gen-quillgw-icon.py` writes its masters (`art/masters/quillgw.svg`, `quillgw-16.svg`) and `platforms/win16/res/quillgw.ico`; `--check` compares them with the committed files.
 
 ## The settings dialog
 
 The Afterglow settings dialog's banners and palette swatches are drawn from the palettes by `savers-core` rather than kept as pictures (SAV-D49): each banner is the saver's own scene at a chosen moment, and each swatch a small dusk chip, a stepped sky over a slatted sun. The rules, moments and framings are in [settings-dialog.md](settings-dialog.md#the-art); `art/dialog-sheet.sh` writes a contact sheet of them.
+
+## The boot palette and the logon saver
+
+`AGLOGON.SCR` is the one saver that does not use the five palettes above (SAV-D88). It uses the 16 colours of the ReactOS boot screen, from `desktop/boot/palette.json` in `afterglow-themes`, so the logon screen reads as the boot screen carried on:
+
+| Entries | Colours | Role |
+| --- | --- | --- |
+| 0 | `#090e2a` | The backdrop (the boot screen and the logon desktop) |
+| 1 to 4 | `#0d1336 #121741 #1a2050 #1f2554` | Night bands and the two horizon sheets (2 and 4) |
+| 5 to 7 | `#2a3164 #35366a #42396c` | Dusk bands |
+| 8 to 10 | `#523d6c #643f68 #7a4562` | Dusk to rose bands; 10 is the innermost arc |
+| 11 to 13 | `#b8893a #e89930 #ffaa40` | Deep gold, gold and bright gold (the sun and caption on the boot screen; not drawn as a sun here) |
+| 14 | `#ffd08e` | Pale gold: the horizon line |
+| 15 | `#fff3de` | Cream: the name line |
+
+The values are copied into the core (`scenes/logon.rs`) at a pinned `afterglow-themes` commit, as the five palettes are, and the generator's `--check` compares them.
+
+**The wordmark.** The name line, "Afterglow" over "FOR REACTOS", is the outlined Noto Sans wordmark in `desktop/boot/boot-logo.svg` at the same pinned commit, taken as paths and not set from a font. `art/gen-logon-wordmark.py` reads the master, writes the path table the core fills into an alpha mask (`scenes/logon_wordmark.rs`, generated and never edited by hand), and compares it with `--check`. No ReactOS logo or wordmark other than the descriptive "for ReactOS" appears (SAV-D88).
+
+**The icon** follows the Icons section: icon set E, three stepped arcs over a horizon line, no sun disc.
