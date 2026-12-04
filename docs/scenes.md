@@ -154,7 +154,7 @@ The saver for an idle logon screen (SAV-D85), made to continue the boot screen i
 **Second by second** (one 12-minute drift, a 10-minute night cycle and a 90-second name-line cycle, none of them aligned; the seed sets only the starting phases, so every start looks a little different):
 
 - **0–1 s.** The screen fades up from black onto a still sky: the arcs, the horizon line and the sheets. The name line is already faded in.
-- **Always.** The arcs' centre drifts along the horizon on a slow Lissajous path that takes about 12 minutes to cross the middle third of the screen. The horizon line rises and falls by about 3% of the height on a 7-minute period, with a smaller swell of about 1% over 40 seconds so its pixels never rest.
+- **Always.** The arcs' centre drifts along the horizon on a slow Lissajous path that takes about 12 minutes to cross the middle third of the screen. The horizon line rises and falls by about 3% of the height on a 7-minute period, with a smaller swell of about 1% over 30 seconds so the line's pixels never rest for as long as 8 seconds (at 320 × 240 a one-pixel line holds a row for about 6).
 - **Every 50 seconds.** Each band's radius breathes by 4% on a 50-second sine, phase-shifted per band, so a soft ripple travels outward through the arcs.
 - **Every 10 minutes.** The bands step one or two palette entries darker, towards night, and back, so the sky slowly dims and brightens.
 - **Every 90 seconds.** The name line fades out over 2 seconds and returns over 2 seconds at a new point on the drift path, beneath the horizon. Between those moments it moves with the arc centre.

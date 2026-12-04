@@ -24,6 +24,7 @@ const SCENES: &[SaverKind] = &[
 	SaverKind::Maze,
 	SaverKind::Collection,
 	SaverKind::Ghostwriter,
+	SaverKind::Logon,
 ];
 
 fn saver(kind: SaverKind, detail: u32, w: usize, h: usize) -> Saver {
@@ -112,6 +113,13 @@ fn golden_frames() {
 fn burn_in_rule() {
 	for &kind in SCENES {
 		let mut sv = saver(kind, 1, 160, 90);
+		if kind == SaverKind::Logon {
+			// The logon saver's name line is its one exception (SAV-D87): it is tested on its own in the scene's unit tests.
+			let mut s = Settings::defaults(kind);
+			s.set(Key::NameLine, 0);
+			let (rw, rh) = render_size(&s, 160, 90, false);
+			sv = Saver::new(s.clone(), build(kind, &s, 7, rw, rh), 160, 90, false);
+		}
 		let mut t = 0.0;
 		let mut frames: Vec<Vec<u32>> = Vec::new();
 		for stop in [20.0, 28.0, 36.0, 44.0, 52.0] {
@@ -254,6 +262,11 @@ fn scores_are_reproducible_and_gentle() {
 fn every_saver_has_a_gentle_score() {
 	use savers_core::audio::{Engine, score_for};
 	for kind in SaverKind::ALL {
+		if kind == SaverKind::Logon {
+			// The logon saver is silent (SAV-D86).
+			assert!(score_for(kind, &Settings::defaults(kind), 5, 22_050).is_none());
+			continue;
+		}
 		let render = || {
 			let mut s = Settings::defaults(kind);
 			s.set(Key::Duration, 30);

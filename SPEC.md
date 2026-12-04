@@ -179,7 +179,7 @@ A seventh, cheap saver for an idle logon screen (SAV-D85). It continues the boot
   - **Silent** (SAV-D86). It never opens a wave device, whatever `Sound` says. The settings dialog still shows the common controls, with `Sound` and `Volume` accepted and ignored.
   - **No writes** (SAV-D86). Only the settings dialog writes, as for every saver; the full-screen run touches no file and no registry value.
   - **No other window** than its one full-screen window (or the preview's child window).
-  - **The boot palette** (SAV-D88), not a chosen palette: `Palette` and `Light` are accepted and ignored, and the dialog hides them.
+  - **The boot palette** (SAV-D88), not a chosen palette: `Palette` and `Light` are not settings of `Logon`. They are not shown, not stored and not read, so a value in its key is ignored.
   - **No finishing chain** by default: `Bloom`, `Streaks`, `Grain` and `Vignette` default to 0 (they still work if a person sets them).
   - **Fades** stay on: the start fades up from black over one second (§4), and the name line fades (below).
 - **Defaults** for the common values, which replace §7's for `Logon`:
@@ -189,7 +189,7 @@ A seventh, cheap saver for an idle logon screen (SAV-D85). It continues the boot
 | `Sound` | 0 |
 | `RenderScale` | 100 |
 | `Detail` | 0 (Low) |
-| `MaxFps` | 10 |
+| `MaxFps` | 10 (the dialog offers 10, 15, 20 and 30) |
 | `Bloom`, `Streaks`, `Grain`, `Vignette` | 0 |
 | `Fades` | 1 |
 | `Letterbox` | 0 |

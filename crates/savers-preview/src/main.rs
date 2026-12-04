@@ -34,7 +34,7 @@ commands:
            prints each file with the box its name goes in
 
 options:
-  --scene NAME        maze, cracktro, twilight, ink, collection, ghostwriter (default ink)
+  --scene NAME        maze, cracktro, twilight, ink, collection, ghostwriter, logon (default ink)
   --size WxH          the window size (default 640x360)
   --seed N            the scene seed (default 1)
   --set NAME=VALUE    any registry value of the saver, e.g. --set Detail=3 --set RenderScale=100 (repeatable)
