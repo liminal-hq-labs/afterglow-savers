@@ -78,10 +78,10 @@ struct Mask {
 
 /// Where everything is at one moment, in render pixels.
 #[derive(Clone, Copy, Debug)]
-struct Layout {
-	cx: f32,
-	hy: f32,
-	k: f32,
+pub(crate) struct Layout {
+	pub(crate) cx: f32,
+	pub(crate) hy: f32,
+	pub(crate) k: f32,
 	/// The name line's top-left corner and strength (0 to 256).
 	name_x: i32,
 	name_y: i32,
@@ -140,7 +140,7 @@ impl Logon {
 		self.writes
 	}
 
-	fn layout(&self, t: f64) -> Layout {
+	pub(crate) fn layout(&self, t: f64) -> Layout {
 		let (w, h) = (self.w as f32, self.h as f32);
 		let hy0 = h * 0.58;
 		let k = (w / LOGO_W).min(hy0 / RADII[0]);

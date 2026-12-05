@@ -16,6 +16,7 @@ pub mod cracktro;
 pub mod ghostwriter;
 pub mod ink;
 pub mod logon;
+pub mod logon2;
 pub mod logon_wordmark;
 pub mod maze;
 pub mod twilight;
