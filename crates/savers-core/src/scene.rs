@@ -46,6 +46,29 @@ impl Default for Hints {
 	}
 }
 
+/// A rectangle of a frame, `x0..x1` by `y0..y1` in pixels (the end excluded).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+	pub x0: usize,
+	pub y0: usize,
+	pub x1: usize,
+	pub y1: usize,
+}
+
+impl Rect {
+	pub fn width(&self) -> usize {
+		self.x1 - self.x0
+	}
+
+	pub fn height(&self) -> usize {
+		self.y1 - self.y0
+	}
+
+	pub fn area(&self) -> usize {
+		self.width() * self.height()
+	}
+}
+
 pub trait Scene {
 	/// Draws the frame for `cx.t` into `out`, whose size is the render size the scene was made for.
 	fn render(&mut self, cx: &Ctx, out: &mut Frame);
@@ -63,6 +86,13 @@ pub trait Scene {
 			fade: 1.0,
 			..crate::audio::Cues::default()
 		}
+	}
+
+	/// Where the frame just drawn differs from what `out` held when `render` began, when the scene can tell (SAV-D98). An empty slice
+	/// means the whole frame (or that the scene does not say). The rectangles hold every changed pixel, and are meaningful only when
+	/// every call draws into the same buffer and nothing else writes to it between calls; the first frame is always the whole frame.
+	fn dirty(&self) -> &[Rect] {
+		&[]
 	}
 
 	/// How to finish the frame just drawn.
