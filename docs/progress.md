@@ -18,6 +18,8 @@ The resumable log of where the work stands. Newest state first; each phase lists
 - **P10** packing (SAV-D54 to D62, `docs/packing.md`): WP-PACK-1 done in its pull request: `scripts/build-scr.sh OUT_DIR` and `scripts/check-archive-build.sh`, and CI jobs for the Win32 builds (Pentium and x86-64), Win32 clippy, the image build contract (artifact `scr-i586` and the sums in the job summary), the Windows 3.x build and the reproducible build. The six i586 sums at this commit are in the pull request. No saver is selected in any image (SAV-D59); the compact image keeps the five. WP-PACK-2 (the ReactOS guest check with the dialog) is next here; WP-PACK-3 to WP-PACK-5 are in reactos-liminal, WP-PACK-6 and WP-PACK-7 in Quill (WP-PACK-7's Display Properties listing waits for liminal-installer's `{windows}` and `{system}`). Queued apart from the chain: WP-SCROLL (the Cracktro's words off by default), WP-LINUX-PKG (deb, rpm, PKGBUILD) and WP-GPU-MONITORS.
 
 - **P10** the savers into the images (`docs/packing.md`): WP-PACK-1 done. WP-SCROLL done (SAV-D60, SAV-D75): the Cracktro's scrolling words are off by default (`Scroller` 0); the dialogs' check box turns them on and enables the field for the person's own words (`Message`); the default text is unchanged when enabled; the Collection and the banner follow it. Wine screendumps of both dialogs off and on and the scene off and on are in `~/Documents/Liminal HQ/Afterglow/Savers/Scroller/`. WP-PACK-2 done (SAV-D84): all six i586 files ran in the Quill remix's guest (`scripts/guest/check.py`, evidence in `~/Documents/Liminal HQ/Afterglow/Savers/ReactOS check/`): list, previews, the Afterglow dialogs, full screen ended by key and pointer, the Cracktro's words box, the Collection's idle start, 5 MB working sets, 38 to 130 frames a second flat out; no ReactOS-specific fix was needed. The remix disk still has ReactOS's Blank screen and Logon ScreenSaver (WP-PACK-4's trim). Savers commit S is the merge of this branch.
+- **P11** the Afterglow logon saver (`AGLOGON.SCR`, SAV-D85 to SAV-D90): specification and docs done (SPEC §12, `docs/scenes.md` Logon, `docs/art.md`, `docs/reactos-scr.md` "At the logon screen", `docs/reactos-integration.md`). No code yet. Next: S2, the core scene, the `Logon` kind and its defaults, the wordmark generator, goldens, burn-in and bench; then S3, the Win32 `.scr`, icon, `build-scr.sh` and `check-sizes.sh` entries and the guest check (flat-out 330 frames a second or more). Not verified: that a ReactOS guest can show a SYSTEM saver on `WinSta0\Winlogon` (that needs the fork's Winlogon change), the cost of `StretchDIBits` at 1024 × 768 in a guest, and a per-kind defaults mechanism, which `settings.rs` does not have yet and S2 may need to add.
+
 Open small items: the Maze's day look (it ignores Light), WP-art (icons and hero). `QUILLGW.SCR` has its icon (SAV-D50).
 
 ## Measurements
@@ -52,6 +54,10 @@ Against `opt-level = 2` on the host bench, `3` makes Ink at 100% Ultra about 25%
 ## Open questions for the owner
 
 Each has a default in place; the file or setting named swaps it.
+
+- **The logon saver's scene** (SAV-D85): the arcs. `scenes/logon.rs` swaps it for "Belt of Venus" (docs/scenes.md, Logon, Fallback).
+- **The logon saver's name line** (SAV-D88): on, "Afterglow / FOR REACTOS". The `NameLine` default in `settings.rs` and the text source in `art/gen-logon-wordmark.py` swap it.
+- **The logon saver's exceptions** (SAV-D87): allowed for `Logon` only. SAV-D87 swaps it.
 
 - **Quill Ghostwriter from Quill's About box** (a click on the nib): Quill's to decide; nothing here depends on it.
 - **The video audio level:** lifted to about -20 dBFS RMS for listening (`scripts/preview-audio.sh`, its `GAIN_DB`); the savers themselves play at `Volume` 28.

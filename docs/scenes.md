@@ -1,12 +1,12 @@
 # Scenes
 
-The storyboard for the four savers and the collection: what the viewer sees, how the camera moves, what each scene is made of, and how it scales from a Pentium III to a modern machine. The look and the palette rules are in [art.md](art.md); behaviour and settings are in [SPEC.md](../SPEC.md).
+The storyboard for the four savers, the collection and the logon saver: what the viewer sees, how the camera moves, what each scene is made of, and how it scales from a Pentium III to a modern machine. The look and the palette rules are in [art.md](art.md); behaviour and settings are in [SPEC.md](../SPEC.md).
 
 ## The shared idea
 
-An XP-era screensaver protected a CRT by never holding still. These keep that duty and add a modern, cinematic finish: every scene is a moving picture in the Afterglow palettes, finished by the same post-processing chain (glow, anamorphic streaks, vignette, fine grain, optional letterbox and slow fades). Branding is only the palette and the shapes: stepped bands, round suns, soft horizons. No wordmark, except the credits the cracktro's scroller reads out.
+An XP-era screensaver protected a CRT by never holding still. These keep that duty and add a modern, cinematic finish: every scene is a moving picture in the Afterglow palettes, finished by the same post-processing chain (glow, anamorphic streaks, vignette, fine grain, optional letterbox and slow fades). Branding is only the palette and the shapes: stepped bands, round suns, soft horizons. No wordmark, except the credits the cracktro's scroller reads out and the logon saver's name line.
 
-What none of them is: a sunset or sunrise scene, phosphor trails, halo rings, bouncing suns, a card cascade, or a kaleidoscope.
+What none of them is: a sunset or sunrise scene, phosphor trails, halo rings, bouncing suns, a card cascade, or a kaleidoscope. The logon saver is the one deliberate exception to both rules (SAV-D87): it shows the sky after the sun has set, with no sun drawn, and a moving name line; it is described under [Logon](#logon).
 
 ## The burn-in rule
 
@@ -16,6 +16,7 @@ Every scene obeys one rule, checked by eye in the preview strips and by `burn_in
 - **Dark is calm.** Most of the screen is dark most of the time (mean luma under about 35%), which is also what makes the glow read.
 - **Grain keeps every pixel alive.** At its default strength the film grain changes every pixel by a level or two every frame, so even a dark corner is never static.
 - **Overlays never park.** The letterbox bars are pure black (safe), and no logo, clock or text stays in one place.
+- **One exception: the logon saver's name line** (SAV-D87). It drifts with the arcs at about half a pixel a second, so its strokes' middles can keep a luma above 40% for longer than 8 seconds, and it is relocated and faded every 90 seconds. The `burn_in` test therefore masks the name line's box and checks that box on its own: nothing there holds a pixel above 40% luma for more than 90 seconds, and the line is at most 55% cream. Everything else in the logon scene, the horizon line included, obeys the 8-second rule.
 
 ## The quality ladder
 
@@ -141,3 +142,34 @@ An extra file, `AGQUILL.SCR`, listed as "Quill Ghostwriter" once installed. It i
 **Settings.** The common ones, plus the text bank editor and which acts run.
 
 **Ladder.** Low: no camera tilt (a flat drift), no motion blur. Medium: tilt. High: the rewind's motion blur and soft shadows under the window. Ultra: depth of field on the desk.
+
+## Logon
+
+*The boot logo's sky after the sun has set: stepped dusk arcs that drift and breathe over a dark horizon, for a logon screen nobody is touching.*
+
+The saver for an idle logon screen (SAV-D85), made to continue the boot screen into the logon desktop: the same sixteen colours and the same stepped arcs, now at rest. It is the cheapest scene in the set on purpose, and the only one that is silent, has no finishing chain and shows a name. It is an exception to "no sunset" and "no wordmark" (SAV-D87): the sun is already gone, so nothing in the frame is a sun, and the only words are the descriptive "Afterglow / FOR REACTOS" (SAV-D88).
+
+**How it works.** The sky is the logo's stepped concentric bands, drawn as filled circles from the outermost (palette entry 1, night) to the innermost (entry 10, rose) about a centre below the horizon, so each band shows as an arc. For each row of pixels the span of each circle is solved analytically (a square root per band per row, in fixed point) and filled with a run of one colour: no per-pixel noise, texture or finishing pass. Below the horizon are the two dark "sheets" of the logo (entries 2 and 4) and a thin pale-gold line (entry 14) on the horizon itself. The backdrop is entry 0, `#090e2a`. The name line's alpha mask (about 400 × 120 pixels) is built once at start from the boot logo's outlined wordmark (art.md) and blended each frame.
+
+**Second by second** (one 12-minute drift, a 10-minute night cycle and a 90-second name-line cycle, none of them aligned; the seed sets only the starting phases, so every start looks a little different):
+
+- **0–1 s.** The screen fades up from black onto a still sky: the arcs, the horizon line and the sheets. The name line is already faded in.
+- **Always.** The arcs' centre drifts along the horizon on a slow Lissajous path that takes about 12 minutes to cross the middle third of the screen. The horizon line rises and falls by about 3% of the height on a 7-minute period, with a smaller swell of about 1% over 40 seconds so its pixels never rest.
+- **Every 50 seconds.** Each band's radius breathes by 4% on a 50-second sine, phase-shifted per band, so a soft ripple travels outward through the arcs.
+- **Every 10 minutes.** The bands step one or two palette entries darker, towards night, and back, so the sky slowly dims and brightens.
+- **Every 90 seconds.** The name line fades out over 2 seconds and returns over 2 seconds at a new point on the drift path, beneath the horizon. Between those moments it moves with the arc centre.
+- **No wow moment, no cut, no sound.** The point is that nothing happens.
+
+**Camera.** None. Everything moves by the drift of the centre and the breathing.
+
+**Palette.** The boot logo's 16 colours exactly (art.md), not one of the five palettes: the backdrop and night bands from entry 0 to 4, dusk bands 5 to 7, rose 8 to 10, the horizon line in pale gold (14), the name line in cream (15) at about 55%. The `Palette` and `Light` settings do not apply.
+
+**Settings.** `NameLine` (on by default) and the common settings with the `Logon` defaults (SPEC §12).
+
+**Ladder.** Low only is the default and the target: bands drawn as flat runs. High (not a default) softens each band's edge with a one-pixel dither and renders the breathing at a finer step. Medium draws as Low and Ultra as High, as there is nothing more to add. The finishing chain is off at every rung unless a person turns it on.
+
+**Cost.** Each frame is O(rows × bands) span fills plus the name line's blend, then the shell's `StretchDIBits`. A full 1024 × 768 frame should take well under 1 ms on the host, and the blit is the main cost. The budgets are in SPEC §12.
+
+**Burn-in.** The arcs' edges and the horizon line move continuously, and the bands are all below 40% luma, so the 8-second rule holds for everything but the name line, which has its own exception (see [The burn-in rule](#the-burn-in-rule)). Most of the frame is the backdrop, so the mean luma is far under 35%.
+
+**Fallback.** If the arcs miss the CPU budget in a ReactOS guest, the fallback is "Belt of Venus": horizontal stepped bands (the Earth's-shadow wedge rising from the horizon with the rose belt on its edge, about 40 sparse stars fading in as it darkens), rendered as a single one-pixel-wide column stretched across the width, with the same name line. It is an O(height) render. It is not built unless needed.

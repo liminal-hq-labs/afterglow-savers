@@ -39,7 +39,7 @@ Afterglow Screensavers is a [Liminal HQ Labs](https://github.com/liminal-hq-labs
 
 ## Commit messages
 
-**Format:** Conventional Commits (`feat`, `fix`, `docs`, `test`, `build`, `chore`, `refactor`, `perf`, `style`), with an optional scope (`core`, `ink`, `twilight`, `cracktro`, `maze`, `post`, `win32`, `preview`, `art`, `repo`).
+**Format:** Conventional Commits (`feat`, `fix`, `docs`, `test`, `build`, `chore`, `refactor`, `perf`, `style`), with an optional scope (`core`, `ink`, `twilight`, `cracktro`, `maze`, `post`, `win32`, `preview`, `art`, `logon`, `repo`).
 
 - The body explains what and why. Use markdown with **bold labels** and no headings. Hard-wrap.
 - Backtick every code-level reference. User-facing strings use quotes.
@@ -50,7 +50,7 @@ Afterglow Screensavers is a [Liminal HQ Labs](https://github.com/liminal-hq-labs
 
 - **Title:** capitalized, imperative, about 70 characters, no Conventional Commit prefix, outcome-focused.
 - **Body:** `## Summary` with flat bullets that open with a **bold lead-in**, then `## Test plan` with `- [x]` or `- [ ]` items naming the commands run. Finish with what was not verified.
-- **Labels:** one of `enhancement`, `bug`, `documentation`, `testing`, `ci`, `build`, `chore`, plus scope labels (`win16`, `win32`, `linux`, `art`, `audio`) where useful.
+- **Labels:** one of `enhancement`, `bug`, `documentation`, `testing`, `ci`, `build`, `chore`, plus scope labels (`win16`, `win32`, `linux`, `art`, `audio`, `logon`) where useful.
 - CI runs the host checks only: Markdown lint, licence headers, the hero banner, rustfmt, clippy and the tests. `make check` stays the full gate, including the Win32 and Windows 3.x builds, the size and import checks, the byte-identical rebuild and the Wine run.
 
 ## Git workflow
@@ -96,7 +96,7 @@ Use `#` comments for shell, Python, TOML and Makefiles, and an XML comment for S
 - **No libm.** `sin`, `cos`, `sqrt`, `exp` and noise are the core's own, deterministic and fast; inner loops are fixed point. The Pentium build uses x87 floats and no MMX or SSE.
 - **Procedural art.** Textures, fonts and planets are generated at startup from a seed. No bitmap bigger than an icon is embedded.
 - **Vector masters.** Every icon and the hero are SVG masters in `art/`, rendered down by script; generated files are never edited by hand.
-- **Budgets.** Built for speed; each `.scr` at most 384 KiB (the Collection 448 KiB, SAV-D47) and all five at most 1.5 MiB as a guard against accidents (SAV-D29), checked by `make check`. Builds are byte-identical in any directory.
+- **Budgets.** Built for speed; each `.scr` at most 384 KiB (the Collection 448 KiB, SAV-D47) and all five at most 1.5 MiB as a guard against accidents (SAV-D29), checked by `make check`; `AGLOGON.SCR` at most 160 KiB, outside the five (SAV-D89). Builds are byte-identical in any directory.
 - **SPEC first.** A change to behaviour, settings or defaults updates `SPEC.md` in the same change.
 
 ## Testing

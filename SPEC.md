@@ -12,8 +12,9 @@ The source of truth for what the savers do. Why each choice was made is in [docs
 | `AGINK.SCR` | Afterglow Ink | `Ink` | Flowing ink and marbling |
 | `AGCOLLCT.SCR` | Afterglow Collection | `Collection` | The four in turn, with cross-fades |
 | `AGQUILL.SCR` | Quill Ghostwriter | `Ghostwriter` | An Easter egg: a document that writes itself (not installed by default) |
+| `AGLOGON.SCR` | Afterglow Logon | `Logon` | The boot logo's dusk arcs after the sun has set, for an idle logon screen (§12) |
 
-Each file is a Win32 GUI program (subsystem 4.0) for a Pentium (`i586`, x87 floats, no MMX or SSE) or for x86-64, with no C runtime, and carries string 1, an icon (resource 101) and version information. Each is at most 384 KiB, and the five main files together at most 1.5 MiB (SAV-D29): a guard against a bloated build, not a target; the files are built for speed. They belong in the system folder (`C:\ReactOS\system32`, `C:\Windows\System32`, or `C:\Windows\System` on Windows 9x) or beside the Display applet.
+Each file is a Win32 GUI program (subsystem 4.0) for a Pentium (`i586`, x87 floats, no MMX or SSE) or for x86-64, with no C runtime, and carries string 1, an icon (resource 101) and version information. Each is at most 384 KiB (`AGLOGON.SCR` at most 160 KiB, SAV-D89), and the five main files together at most 1.5 MiB (SAV-D29): a guard against a bloated build, not a target; the files are built for speed. They belong in the system folder (`C:\ReactOS\system32`, `C:\Windows\System32`, or `C:\Windows\System` on Windows 9x) or beside the Display applet.
 
 ## 2. The command line
 
@@ -31,7 +32,7 @@ The first letter after a `/` or `-`, in either case, picks the mode, as `scrnsav
 
 - The scene is drawn by the CPU into a 32-bit frame at the **render scale** (100, 75, 50 or 25% of the window in each direction), finished (§6), and shown with GDI `StretchDIBits` (SAV-D2).
 - Animation follows elapsed time, scaled by the **speed** setting, so a slow machine shows fewer frames of the same motion. A frame that took longer than 100 ms advances time by at most 100 ms.
-- Frames are capped at **Max frames per second** (default 30); the program sleeps for the rest of each frame, so it does not take the whole CPU at idle priority.
+- Frames are capped at **Max frames per second** (default 30, and 10 for `Logon`, §12); the program sleeps for the rest of each frame, so it does not take the whole CPU at idle priority.
 - **Threads** (SAV-D51, SAV-D52): the x86-64 build shares the frame's passes between processors, in a full-screen run of at least a million pixels, on up to seven worker threads at idle priority besides the drawing thread (one fewer than the machine's processors). The frame is the same byte for byte with any number of threads. A `Threads` value in the saver's key (not in the dialog) overrides the count: 1 for none, 2 to 8 for that many in all; missing or 0 is automatic. The Pentium build, the preview and the dialog use one thread.
 - The same seed, settings, size and time give the same frame (SAV-D6). A seed setting of 0 means a new seed each run, taken from the tick count and the cursor position.
 
@@ -43,6 +44,7 @@ The first letter after a `/` or `-`, in either case, picks the mode, as `scrnsav
 - `SC_SCREENSAVE`, `SC_CLOSE`, `SC_NEXTWINDOW` and `SC_PREVWINDOW` system commands are refused while it runs.
 - It fades up from black over one second and ends at once when told to (no fade out: the user wants their desktop).
 - **Sound** (SAV-D34 to D38, D48): with `Sound` on and `Volume` above 0 it plays the saver's generated score through `waveOut` (16-bit stereo, the rate from `Detail`: 22,050, 32,000, 44,100 or 48,000 Hz, 22,050 Hz if the device refuses it), fading up with the picture and stopping at once when the saver ends. It is silent in `/p` and `/c`, and silent, with no message, when no wave device opens. The Collection follows the member on screen, cross-faded with the picture.
+- **At the logon screen** (`AGLOGON.SCR` only, SAV-D86, §12) it may be started by Winlogon as SYSTEM on the `WinSta0\Winlogon` desktop, with no user logged on. It then reads its settings from `HKEY_USERS\.DEFAULT` (SYSTEM's `HKEY_CURRENT_USER`), plays no sound whatever the setting, and writes nothing; Winlogon ends it on activity as for any saver.
 - No password code: NT and ReactOS lock the workstation through Winlogon's `ScreenSaverIsSecure`; Windows 9x passwords are not supported (SAV-D17).
 
 ## 5. Preview (`/p`)
@@ -103,8 +105,9 @@ Each saver keeps its settings under **`HKEY_CURRENT_USER\Software\Liminal HQ\Aft
 | Collection | `Shuffle` | Shuffle the order | 0–1 | 0 |
 | Ghostwriter | `TextBank` (`REG_SZ`) | The lines it types, one per line; empty means the built-in bank | | |
 | Ghostwriter | `Acts` | Bit mask of the six acts | 1–63 | 63 |
+| Logon | `NameLine` | Show the "Afterglow / FOR REACTOS" name line (SAV-D87, SAV-D88) | 0–1 | 1 |
 
-The Collection uses its own common settings for all four scenes, and each scene's own scene settings and seed from that scene's key (SAV-D8).
+`Logon` has its own defaults for the common values (§12). The Collection uses its own common settings for all four scenes, and each scene's own scene settings and seed from that scene's key (SAV-D8).
 
 ## 8. The cracktro's default message
 
@@ -166,3 +169,44 @@ A second, much smaller program for Windows 3.0, 3.1 and 3.11 (SAV-D23, SAV-D37):
 - **Full screen** is borderless on the primary monitor at its native size, cursor hidden, ending as section 4 says (a key, a button, or more than 10 pixels of pointer movement), with `--window WxH` for a window and `--preview` for a small silent one.
 - **As an xscreensaver hack** (`-window-id`, `-root`) it draws into xscreensaver's X11 window, ignores input, and is **silent unless `--sound`** is given.
 - **Sound** is the same score at 48 kHz through the default ALSA device; with no device it is silent.
+
+## 12. Afterglow Logon (`AGLOGON.SCR`)
+
+A seventh, cheap saver for an idle logon screen (SAV-D85). It continues the boot logo into the logon desktop: the logo's stepped dusk arcs after the sun has set. Its scene is in [docs/scenes.md](docs/scenes.md#logon); its look and sources in [docs/art.md](docs/art.md#the-boot-palette-and-the-logon-saver); how ReactOS 0.4.16 can run it in [docs/reactos-scr.md](docs/reactos-scr.md#at-the-logon-screen).
+
+- **Kind.** `Logon`, registry name `Logon`, in no default component list and never in the Collection (the Collection's `Savers` mask has no bit for it). It is a standalone file with its own budget (below) outside the five main files' 1.5 MiB.
+- **Behaviour.** The common full-screen behaviour of §4 and the preview of §5, with these differences:
+  - **Silent** (SAV-D86). It never opens a wave device, whatever `Sound` says. The settings dialog still shows the common controls, with `Sound` and `Volume` accepted and ignored.
+  - **No writes** (SAV-D86). Only the settings dialog writes, as for every saver; the full-screen run touches no file and no registry value.
+  - **No other window** than its one full-screen window (or the preview's child window).
+  - **The boot palette** (SAV-D88), not a chosen palette: `Palette` and `Light` are accepted and ignored, and the dialog hides them.
+  - **No finishing chain** by default: `Bloom`, `Streaks`, `Grain` and `Vignette` default to 0 (they still work if a person sets them).
+  - **Fades** stay on: the start fades up from black over one second (§4), and the name line fades (below).
+- **Defaults** for the common values, which replace §7's for `Logon`:
+
+| Value | Default for `Logon` |
+| --- | --- |
+| `Sound` | 0 |
+| `RenderScale` | 100 |
+| `Detail` | 0 (Low) |
+| `MaxFps` | 10 |
+| `Bloom`, `Streaks`, `Grain`, `Vignette` | 0 |
+| `Fades` | 1 |
+| `Letterbox` | 0 |
+| `Speed` | 100 |
+| `Seed` | 0 (the seed only picks the starting point on the drift and the breathing phases) |
+
+- **Name line** (`NameLine`, default 1). "Afterglow" with "FOR REACTOS" under it, in the boot logo's wordmark, drawn once at start into an alpha mask. It is a descriptive name, not a ReactOS logo, and says nothing about the project's status (the logon banner does). It moves every 90 seconds (scenes.md).
+- **Budgets** (SAV-D89), each a check in the repository or in the pull request that adds the scene:
+
+| Budget | Value |
+| --- | --- |
+| File size | `AGLOGON.SCR` (i586) at most 160 KiB, checked by `scripts/check-sizes.sh` |
+| CPU at the defaults, 1024 × 768 × 32, KVM guest | At most about 3% of one core: flat out, `fpscheck.exe` must show at least 330 frames a second (10 / 330 is 3%) |
+| Pentium III estimate | At most 25% at 800 × 600 (`savers-preview bench`) |
+| Start-up, including the name line's mask | At most 50 ms on the host |
+| Working set in the guest | At most 6 MB |
+| Burn-in | The `burn_in` test, with the name-line exception in scenes.md |
+| Defaults | A `settings.rs` test for the table above |
+
+- **The fork's contract** (SAV-D90). Afterglow for ReactOS commits `AGLOGON.SCR` as a built file pinned to a commit of this repository and proves the bytes by rebuilding it. So `scripts/build-scr.sh OUT_DIR` writes `AGLOGON.SCR` as a seventh file (and in `SHA256SUMS`), the output stays byte-identical in any directory, and the file is a standalone program that imports only what the other `.scr` files import (`platforms/win32/imports.allow`). reactos-liminal's recipe ignores outputs it does not list, so it is unaffected ([docs/reactos-integration.md](docs/reactos-integration.md)).
