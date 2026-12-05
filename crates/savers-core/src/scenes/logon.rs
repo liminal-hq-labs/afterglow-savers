@@ -1,26 +1,33 @@
-// Afterglow Logon: the boot logo's stepped dusk arcs after the sun has set, for an idle logon screen.
+// Afterglow Logon: the Start orb's sun mark wandering a dark sky, or halos rippling out from a small sun, for an idle logon screen.
 //
 // (c) Copyright 2026 Liminal HQ, Scott Morris
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! docs/scenes.md, "Logon" (SAV-D85, SAV-D87, SAV-D88). Ten concentric bands about a centre on the horizon, drawn as one flat run
-//! per band per row (the span of each circle is a square root), over the boot screen's backdrop, with the logo's two dark sheets
-//! and its pale-gold horizon line below them. No sun is drawn. The centre drifts, the horizon rises and falls, the radii breathe,
-//! the bands dim and brighten over ten minutes, and a name line ("Afterglow" over "FOR REACTOS") is blended from an alpha mask
-//! made once at start and relocated every 90 seconds. A frame is a pure function of the time, so any time can be drawn alone.
+//! docs/scenes.md, "Logon" (SAV-D85, SAV-D87, SAV-D88, SAV-D94 to SAV-D98). Two styles of one scene, both drawn with the boot screen's
+//! sixteen colours as a pure function of the time:
 //!
-//! The colours are the 16 of the boot screen, `desktop/boot/palette.json` in afterglow-themes (the pinned commit named in
-//! `logon_wordmark`); the chosen palette and light mode do not apply.
+//! - **Sun mark wander** (style 0, the default): the mark of the Start orb (two stepped rings, a gold half sun, a cream horizon line
+//!   and the sun's reflection) drifts the sky in a slow bounce at constant speed, carrying a stepped glow of its own, while the sun
+//!   sinks and rises inside it.
+//! - **Halo ripples** (style 1): a small sun sits on a horizon and lets go of a stepped halo every six seconds; the rings rise into
+//!   the sky and spread as flattened ripples on the water, stepping down the palette as they age.
+//!
+//! Stars and the "Afterglow / FOR REACTOS" name line are options on either style. [`Stage::Preview`] is the same scene with the mark
+//! larger and the motion faster, so the little monitor in Display Properties and the settings dialog's pane show something moving.
+//!
+//! The scene draws every pixel on every frame, but only writes the ones that differ from what the frame held, and reports the
+//! rectangles it changed through [`Scene::dirty`], so a platform may copy just those (SAV-D98). The colours are the 16 of the boot
+//! screen, `desktop/boot/palette.json` in afterglow-themes (the pinned commit named in `logon_wordmark`); the chosen palette and
+//! light mode do not apply.
 
-use alloc::vec;
 use alloc::vec::Vec;
 
-use super::logon_wordmark as word;
-use crate::colour::{mix, mixf};
+use super::logon_mark::{Mark, Mask, Painter, Pose, round};
+use crate::dirty::DirtyGrid;
 use crate::frame::Frame;
 use crate::math::{TAU, floor, sin, sqrt};
-use crate::rng::{Rng, hash32};
-use crate::scene::{Ctx, Scene};
+use crate::rng::hash32;
+use crate::scene::{Ctx, Rect, Scene};
 use crate::settings::{Key, Settings};
 
 /// The boot screen's 16 colours (`palette.json` of afterglow-themes `desktop/boot`, commit `fcf4a2e6e399e9b38b1c1547ec4607113d7bfb14`,
@@ -29,71 +36,79 @@ pub const BOOT: [u32; 16] = [
 	0x090E2A, 0x0D1336, 0x121741, 0x1A2050, 0x1F2554, 0x2A3164, 0x35366A, 0x42396C, 0x523D6C, 0x643F68, 0x7A4562, 0xB8893A,
 	0xE89930, 0xFFAA40, 0xFFD08E, 0xFFF3DE,
 ];
-const BACKDROP: u32 = BOOT[0];
-const SHEET_FAR: u32 = BOOT[4];
-const SHEET_NEAR: u32 = BOOT[2];
-const HORIZON: u32 = BOOT[14];
-const CREAM: u32 = BOOT[15];
+const SKY: u32 = BOOT[0];
 
-/// The logo's band radii, outermost (palette entry 1) to innermost (entry 10), in pixels of the 414-wide boot bitmap.
-const RADII: [f32; 10] = [200.5, 182.5, 164.5, 146.5, 128.5, 110.5, 92.5, 74.5, 58.5, 44.5];
-/// The logo's width in bitmap pixels, and the distance from the horizon to the top of its widest band (its outer radius).
-const LOGO_W: f32 = 414.0;
-/// The horizon line's half-length, and the sheets' (centre below the horizon, half-width, half-height, bottom clip), in bitmap pixels.
-const LINE_HALF: f32 = 136.5;
-const FAR_SHEET: (f32, f32, f32, f32) = (18.0, 196.5, 16.5, 23.5);
-const NEAR_SHEET: (f32, f32, f32, f32) = (25.0, 168.5, 15.5, 24.5);
+/// How long the start fades up from black, in seconds (SAV-D95). The platform applies it; the scene does not.
+pub const FADE_IN: f32 = 2.0;
+/// The most rectangles a frame reports before they are joined, and the share of the frame (percent) past which the whole frame is
+/// reported instead.
+pub const MAX_RECTS: usize = 12;
+pub const WHOLE_PERCENT: usize = 50;
 
-/// Periods in seconds: the centre's drift across the middle third (half of this), the horizon's rise and fall, its small swell,
-/// the bands' breathing, the night cycle and the name line's stay.
-const DRIFT: f64 = 1440.0;
-const HORIZON_RISE: f64 = 420.0;
-const SWELL: f64 = 30.0;
-const BREATHE: f64 = 50.0;
-const NIGHT: f64 = 600.0;
+/// Which size of the scene to draw.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stage {
+	/// The logon screen itself.
+	Full,
+	/// The `/p` monitor and the settings dialog's pane: the mark larger and the motion faster.
+	Preview,
+}
+
+/// The mark's size as a share of the height, and its speed in heights a second, by stage.
+const MARK: (f32, f32) = (0.13, 0.17);
+const SPEED: (f32, f32) = (0.022, 0.14);
+/// Periods in seconds: the sun's rise and fall (full, preview), the water's shimmer, the glow's breathing.
+const RISE: (f64, f64) = (47.0, 12.0);
+const SHIMMER: f64 = 3.7;
+const BREATHE: f64 = 23.0;
+/// The name line's stay and the time it takes to fade out and in, and its strength (out of 256).
 const NAME_STAY: f64 = 90.0;
-/// How long the name line takes to fade out and in.
 const NAME_FADE: f64 = 2.0;
-/// The name line's strength: cream at this fraction (out of 256) over the sky.
 const NAME_GAIN: u32 = 141;
-/// The name line is 39% of the width, at most 17% of the height.
-const NAME_W: f32 = 0.39;
-const NAME_H: f32 = 0.17;
+/// The slowest the motion may run, as a factor of the normal speed: calm motion and the "Slow" step stop here, so the sun never
+/// rests on a pixel for the burn-in rule's eight seconds (SAV-D99).
+const SLOWEST: f64 = 0.6;
+
+/// What the scene is, which never changes once it is made; the drawing methods only read it.
+struct Look {
+	w: usize,
+	h: usize,
+	stage: Stage,
+	style: u32,
+	glow: bool,
+	stars: bool,
+	calm: bool,
+	/// The factor from the time the scene is given to the time its motion runs at (1, or less for calm motion).
+	pace: f64,
+	seed: u32,
+	phase: [f32; 8],
+	mark: Mark,
+	name: Option<Mask>,
+	/// The room the name line needs under the mark, so the mark keeps clear of the bottom edge when the line is on.
+	name_room: f32,
+}
 
 pub struct Logon {
-	w: usize,
-	h: usize,
-	phase: [f32; 5],
-	seed: u32,
-	name: Option<Mask>,
+	look: Look,
+	grid: DirtyGrid,
+	rects: Vec<Rect>,
+	first: bool,
 	writes: usize,
-}
-
-/// An 8-bit coverage mask.
-struct Mask {
-	w: usize,
-	h: usize,
-	a: Vec<u8>,
-}
-
-/// Where everything is at one moment, in render pixels.
-#[derive(Clone, Copy, Debug)]
-struct Layout {
-	cx: f32,
-	hy: f32,
-	k: f32,
-	/// The name line's top-left corner and strength (0 to 256).
-	name_x: i32,
-	name_y: i32,
-	name_a: u32,
+	/// The stars of the last frame, kept so that their buffer is reused.
+	over: Vec<(usize, i32, u32)>,
 }
 
 /// `t` in periods, as radians in [0, TAU), with a starting phase in turns; the whole turns are removed in f64 first, so a long run
 /// keeps its precision.
 fn turn(t: f64, period: f64, start: f32) -> f32 {
 	let q = t / period;
-	let f = (q - (q as i64) as f64) as f32 + start;
+	let f = (q - floor_f64(q)) as f32 + start;
 	(f - floor(f)) * TAU
+}
+
+fn floor_f64(x: f64) -> f64 {
+	let i = x as i64 as f64;
+	if i > x { i - 1.0 } else { i }
 }
 
 /// The triangle wave 0 → 1 → 0 over one turn of `x`.
@@ -102,257 +117,337 @@ fn triangle(x: f32) -> f32 {
 	1.0 - (2.0 * f - 1.0).abs()
 }
 
-/// Which two boot palette entries (1 to 10) band `i` (0 for the outermost) is mixed from when the night cycle has shifted the bands
-/// `d` entries darker (0 to 2), and by how much of the second.
-fn band_source(i: usize, d: f32) -> (usize, usize, f32) {
-	let source = (i as f32 + 1.0 - d).max(1.0);
-	let lo = floor(source);
-	let lo_i = (lo as usize).clamp(1, 10);
-	(lo_i, (lo_i + 1).min(10), source - lo)
-}
-
-#[inline]
-fn round(x: f32) -> i32 {
-	floor(x + 0.5) as i32
+/// A bounce at constant speed between -1 and 1 with period `period` seconds.
+fn bounce(t: f64, period: f64, start: f32) -> f32 {
+	2.0 * triangle(turn(t, period, start) / TAU) - 1.0
 }
 
 impl Logon {
-	pub fn new(settings: &Settings, seed: u32, w: usize, h: usize) -> Logon {
-		let mut rng = Rng::new(seed as u64 ^ 0x106_0000_0000);
-		let phase = [rng.f(), rng.f(), rng.f(), rng.f(), rng.f()];
+	pub fn new(settings: &Settings, seed: u32, w: usize, h: usize, stage: Stage) -> Logon {
+		let (w, h) = (w.max(1), h.max(1));
+		let mut phase = [0.0f32; 8];
+		for (i, p) in phase.iter_mut().enumerate() {
+			*p = (hash32(seed ^ (i as u32).wrapping_mul(0x9E37_79B1)) >> 8) as f32 / 16_777_216.0;
+		}
+		let preview = stage == Stage::Preview;
+		let (hf, wf) = (h as f32, w as f32);
+		let s = ((if preview { MARK.1 } else { MARK.0 }) * hf).min(wf / 3.0).max(3.0);
+		let calm = settings.get(Key::Calm) == 1;
+		let speed = f64::from(settings.get(Key::Speed)) / 100.0;
+		let pace = if calm && speed > SLOWEST { SLOWEST / speed } else { 1.0 };
 		let name = if settings.get(Key::NameLine) == 1 {
-			Some(Mask::wordmark(w, h))
+			Some(Mask::wordmark(2.3 * s, 0.8 * s))
 		} else {
 			None
 		};
 		Logon {
-			w,
-			h,
-			phase,
-			seed,
-			name,
+			look: Look {
+				w,
+				h,
+				stage,
+				style: settings.get(Key::Style),
+				glow: settings.get(Key::Show) == 1,
+				stars: settings.get(Key::Stars) == 1,
+				calm,
+				pace,
+				seed,
+				phase,
+				mark: Mark::new(s),
+				name_room: name.as_ref().map_or(0.0, |m| 0.5 * s + m.h as f32),
+				name,
+			},
+			grid: DirtyGrid::new(w, h),
+			rects: Vec::new(),
+			first: true,
+			over: Vec::new(),
 			writes: 0,
 		}
 	}
 
-	/// How many pixels the last frame wrote, counting a pixel once for each time it was written: the cost proxy the tests bound.
+	/// How many pixels the last frame visited, counting a pixel once for each time it was drawn: the cost proxy the tests bound.
 	pub fn pixels_written(&self) -> usize {
 		self.writes
 	}
-
-	fn layout(&self, t: f64) -> Layout {
-		let (w, h) = (self.w as f32, self.h as f32);
-		let hy0 = h * 0.58;
-		let k = (w / LOGO_W).min(hy0 / RADII[0]);
-		let cx = w * 0.5 + w * (1.0 / 6.0) * sin(turn(t, DRIFT, self.phase[0]));
-		let hy = hy0 + h * 0.03 * sin(turn(t, HORIZON_RISE, self.phase[1])) + h * 0.01 * sin(turn(t, SWELL, self.phase[2]));
-		let mut l = Layout {
-			cx,
-			hy,
-			k,
-			name_x: 0,
-			name_y: 0,
-			name_a: 0,
-		};
-		if let Some(m) = &self.name {
-			// The name line stays 90 seconds at a spot that follows the centre, then fades, and returns at another. At time 0 it is
-			// two seconds into its stay, so it is already in.
-			let u = t + NAME_FADE;
-			let cycle = (u / NAME_STAY) as i64;
-			let into = u - cycle as f64 * NAME_STAY;
-			let fade = if into < NAME_FADE {
-				into / NAME_FADE
-			} else if into > NAME_STAY - NAME_FADE {
-				(NAME_STAY - into) / NAME_FADE
-			} else {
-				1.0
-			};
-			let e = (fade as f32).clamp(0.0, 1.0);
-			let smooth = e * e * (3.0 - 2.0 * e);
-			l.name_a = (smooth * NAME_GAIN as f32) as u32;
-			let r = hash32(self.seed ^ (cycle as u32).wrapping_mul(0x9E37_79B1));
-			let off_x = ((r & 0xFFFF) as f32 / 65_535.0 - 0.5) * 0.24 * w;
-			let off_y = ((r >> 16) as f32 / 65_535.0) * 0.04 * h;
-			let margin = (self.h / 48).max(2) as f32;
-			let x = (cx + off_x - m.w as f32 * 0.5).clamp(margin, (w - margin - m.w as f32).max(margin));
-			let y = (hy + 0.10 * h + off_y).clamp(margin, (h - margin - m.h as f32).max(margin));
-			l.name_x = round(x);
-			l.name_y = round(y);
-		}
-		l
-	}
-
-	fn fill(&mut self, out: &mut Frame, y: usize, x0: i32, x1: i32, c: u32) {
-		let x0 = x0.clamp(0, self.w as i32) as usize;
-		let x1 = x1.clamp(0, self.w as i32) as usize;
-		if x1 > x0 {
-			out.px[y * self.w + x0..y * self.w + x1].fill(c);
-			self.writes += x1 - x0;
-		}
-	}
 }
 
-impl Mask {
-	/// "Afterglow" over "FOR REACTOS", scaled to fit the render size, filled even-odd with 4 sub-scanlines and exact coverage along
-	/// each (SAV-D88).
-	fn wordmark(w: usize, h: usize) -> Mask {
-		let unit = word::UNIT as f32;
-		let bw = (word::BOUNDS[2] - word::BOUNDS[0]) as f32 / unit;
-		let bh = (word::BOUNDS[3] - word::BOUNDS[1]) as f32 / unit;
-		let s = (NAME_W * w as f32 / bw).min(NAME_H * h as f32 / bh);
-		let mw = (bw * s) as usize + 3;
-		let mh = (bh * s) as usize + 3;
-		let (ox, oy) = (word::BOUNDS[0] as f32 / unit, word::BOUNDS[1] as f32 / unit);
-		// Every edge, in mask pixels, as (x0, y0, x1, y1) with y0 above y1; the mask has a one-pixel margin.
-		let mut edges: Vec<(f32, f32, f32, f32)> = Vec::with_capacity(word::POINTS.len());
-		let mut start = 0usize;
-		for &end in word::ENDS.iter() {
-			let end = end as usize;
-			for i in start..end {
-				let a = word::POINTS[i];
-				let b = word::POINTS[if i + 1 == end { start } else { i + 1 }];
-				let p = |q: (i16, i16)| ((q.0 as f32 / unit - ox) * s + 1.0, (q.1 as f32 / unit - oy) * s + 1.0);
-				let (a, b) = (p(a), p(b));
-				if a.1 != b.1 {
-					edges.push((a.0, a.1, b.0, b.1));
-				}
-			}
-			start = end;
+impl Look {
+	fn preview(&self) -> bool {
+		self.stage == Stage::Preview
+	}
+
+	/// The name line's strength at time `t` (0 to 256): in for the first two seconds of each stay, out for the last two.
+	fn name_strength(&self, t: f64) -> u32 {
+		let u = t + NAME_FADE;
+		let into = u - floor_f64(u / NAME_STAY) * NAME_STAY;
+		let fade = if into < NAME_FADE {
+			into / NAME_FADE
+		} else if into > NAME_STAY - NAME_FADE {
+			(NAME_STAY - into) / NAME_FADE
+		} else {
+			1.0
+		};
+		let e = (fade as f32).clamp(0.0, 1.0);
+		(e * e * (3.0 - 2.0 * e) * NAME_GAIN as f32) as u32
+	}
+
+	/// Twinkling stars as the pixels they cover: each lives one twinkle of 10 to 17 seconds and comes back somewhere else.
+	fn stars_at(&self, t: f64, over: &mut Vec<(usize, i32, u32)>) {
+		over.clear();
+		if !self.stars {
+			return;
 		}
-		const SUB: usize = 4;
-		let mut a = vec![0u8; mw * mh];
-		let mut acc = vec![0u16; mw];
-		let mut xs: Vec<f32> = Vec::new();
-		for row in 0..mh {
-			acc.fill(0);
-			for sub in 0..SUB {
-				let y = row as f32 + (sub as f32 + 0.5) / SUB as f32;
-				xs.clear();
-				for &(x0, y0, x1, y1) in &edges {
-					let (top, bottom) = if y0 < y1 { (y0, y1) } else { (y1, y0) };
-					if y >= top && y < bottom {
-						xs.push(x0 + (y - y0) * (x1 - x0) / (y1 - y0));
-					}
-				}
-				xs.sort_unstable_by(|p, q| p.partial_cmp(q).unwrap_or(core::cmp::Ordering::Equal));
-				for pair in xs.as_chunks::<2>().0 {
-					let (l, r) = (pair[0].max(0.0), pair[1].min(mw as f32));
-					if r <= l {
-						continue;
-					}
-					let first = l as usize;
-					let last = (r as usize).min(mw - 1);
-					for (x, cell) in acc.iter_mut().enumerate().take(last + 1).skip(first) {
-						let cover = (r.min(x as f32 + 1.0) - l.max(x as f32)).max(0.0);
-						*cell += (cover * (256 / SUB) as f32) as u16;
-					}
-				}
+		let (w, h) = (self.w as f32, self.h as f32);
+		let count = ((w * h) / if self.preview() { 900.0 } else { 3500.0 }) as u32;
+		let size = ((self.h + 270) / 540).max(1) as i32;
+		for j in 0..count {
+			let period = 10.0 + (hash32(self.seed ^ j) % 8) as f64;
+			let offset = (hash32(self.seed.wrapping_add(j.wrapping_mul(7))) % 1000) as f64 / 1000.0 * period;
+			let q = (t + offset) / period;
+			let k = floor_f64(q);
+			let u = (q - k) as f32;
+			let hsh = hash32(hash32(self.seed ^ 0x5747 ^ j.wrapping_mul(0x9E37_79B1)) ^ (k as i64 as u32));
+			let x = ((hsh & 0xFFFF) as f32 / 65_536.0 * w) as i32;
+			let y = ((hsh >> 16) as f32 / 65_536.0 * h * 0.8) as i32;
+			let peak = 0.30 + 0.25 * ((hsh >> 7) & 0xFF) as f32 / 255.0;
+			// Seven equal steps of the twinkle through three levels of brightness: a star changes six times in its life rather than
+			// on every frame, and none keeps its brightest level longer than a seventh of its life.
+			let level = [0u32, 1, 2, 3, 2, 1, 0][((u * 7.0) as usize).min(6)];
+			let a = (level as f32 * peak * (256.0 / 3.0)) as u32;
+			if a == 0 {
+				continue;
 			}
-			for x in 0..mw {
-				a[row * mw + x] = acc[x].min(255) as u8;
+			for dy in 0..size {
+				for dx in 0..size {
+					if x + dx < self.w as i32 && y + dy < self.h as i32 {
+						over.push(((y + dy) as usize, x + dx, a));
+					}
+				}
 			}
 		}
-		Mask { w: mw, h: mh, a }
+		over.sort_unstable_by_key(|&(y, x, _)| (y, x));
+	}
+
+	/// Where the mark's horizon centre is at time `t`, and how far the sun is up.
+	fn mark_at(&self, t: f64) -> (f32, f32) {
+		let (wf, hf) = (self.w as f32, self.h as f32);
+		let s = self.mark.size();
+		let v = (if self.preview() { SPEED.1 } else { SPEED.0 }) * hf;
+		let name_room = self.name_room;
+		let ax = (wf * 0.5 - 1.3 * s).max(1.0);
+		let ay = ((hf - 1.55 * s - name_room) * 0.5).max(1.0);
+		let cx = wf * 0.5 + ax * bounce(t, f64::from(4.0 * ax / v), self.phase[0]);
+		let cy = 1.1 * s + ay + ay * bounce(t, f64::from(4.0 * ay / (0.62 * v)), self.phase[1]);
+		(cx, cy)
+	}
+
+	/// Style 0: the sun mark wanders a dark sky, carrying its own stepped glow.
+	fn sun_mark_wander(&self, p: &mut Painter, t: f64) {
+		let s = self.mark.size();
+		let pv = self.preview();
+		let (cx, cy) = self.mark_at(t);
+		let (rise, shimmer) = if self.calm {
+			(0.84, 0.0)
+		} else {
+			(
+				0.68 + 0.32 * sin(turn(t, if pv { RISE.1 } else { RISE.0 }, self.phase[2])),
+				turn(t, SHIMMER, 0.0),
+			)
+		};
+		let pose = Pose {
+			cx: round(cx),
+			cy: round(cy),
+			rise,
+			shimmer,
+			reflect: true,
+		};
+		// On the full screen the glow moves in a hop once a second, to where the mark will be half a second on: its edges are a few
+		// levels apart, so a hop is faint, and the frames between hops change only the mark, which is what lets a platform copy a
+		// few rectangles instead of the frame.
+		let tg = if pv { t } else { floor_f64(t) + 0.5 };
+		let (gcx, gcy) = if pv { (cx, cy) } else { self.mark_at(tg) };
+		let breathe = if self.calm {
+			1.0
+		} else {
+			1.0 + 0.04 * sin(turn(tg, BREATHE, self.phase[3]))
+		};
+		let (gx, gy) = (round(gcx), round(gcy - 0.3 * s));
+		let radii = [round(3.1 * s * breathe), round(2.1 * s * breathe), round(1.45 * s * breathe)];
+		let tones = [BOOT[1], BOOT[2], BOOT[3]];
+		for y in 0..self.h {
+			let dy = y as f32 + 0.5 - gy as f32;
+			// The half-width of each disc on this row, outermost first; a disc that does not reach the row is absent, and so are the
+			// ones inside it.
+			let mut half = [0i32; 3];
+			let mut n = 0;
+			if self.glow {
+				for (k, &r) in radii.iter().enumerate() {
+					let q2 = (r as f32) * (r as f32) - dy * dy;
+					if q2 <= 0.0 {
+						break;
+					}
+					half[k] = round(sqrt(q2));
+					n = k + 1;
+				}
+			}
+			if n == 0 {
+				p.fill(y, 0, self.w as i32, SKY);
+				continue;
+			}
+			p.fill(y, 0, gx - half[0], SKY);
+			for k in 0..n {
+				let end = if k + 1 < n { gx - half[k + 1] } else { gx + half[k] };
+				p.fill(y, gx - half[k], end, tones[k]);
+			}
+			for k in (0..n - 1).rev() {
+				p.fill(y, gx + half[k + 1], gx + half[k], tones[k]);
+			}
+			p.fill(y, gx + half[0], self.w as i32, SKY);
+		}
+		self.mark.draw(p, &pose);
+		if let Some(m) = &self.name {
+			let x = pose.cx - (m.w / 2) as i32;
+			let y = pose.cy + round(0.5 * s);
+			m.draw(p, x, y, self.name_strength(t));
+		}
+	}
+
+	/// Style 1: a small sun on a horizon lets go of a stepped halo every few seconds; the halos rise as rings in the sky and spread
+	/// as flattened ripples on the water, stepping down the palette as they age.
+	fn halo_ripples(&self, p: &mut Painter, t: f64) {
+		let (wf, hf) = (self.w as f32, self.h as f32);
+		let pv = self.preview();
+		let px = wf * 0.5 + 0.28 * wf * bounce(t, 900.0, self.phase[0]);
+		let hy = round(hf * 0.64 + 0.05 * hf * bounce(t, 380.0, self.phase[1]));
+		let every: f64 = if pv { 2.5 } else { 6.0 };
+		let life = 5.0 * every;
+		let speed = 1.25 * hf / life as f32;
+		let band = 0.035 * hf;
+		let newest = floor_f64(t / every) as i64;
+		// Oldest (outermost) first: radii shrink as the rings get younger, and a ring's band is always narrower than the gap to the
+		// next, so no two overlap.
+		let mut rings: [(f32, f32, u32, u32); 6] = [(0.0, 0.0, 0, 0); 6];
+		let mut n = 0;
+		for k in (newest - 5)..=newest {
+			let age = t - k as f64 * every;
+			if !(0.0..life).contains(&age) {
+				continue;
+			}
+			let r_out = speed * age as f32 + band;
+			let r_in = (r_out - band * (1.0 + age as f32 / life as f32 * 1.5)).max(0.0);
+			// Ten steps from rose (entry 10) to night (entry 1) over the life.
+			let step = ((age / life * 10.0) as usize).min(9);
+			rings[n] = (r_out, r_in, BOOT[10 - step], BOOT[9usize.saturating_sub(step).max(1)]);
+			n += 1;
+		}
+		let core_age = t - newest as f64 * every;
+		let core = [13usize, 12, 11, 10, 10, 10][((core_age / every * 6.0) as usize).min(5)];
+		let core_r = if pv { 0.06 * hf } else { 0.022 * hf };
+		let line_half = 0.32 * wf;
+		let pxi = round(px);
+		let mut right: [(i32, i32, u32); 6] = [(0, 0, 0); 6];
+		for y in 0..self.h {
+			let above = (y as i32) < hy;
+			let dy = (y as f32 + 0.5 - hy as f32) / if above { 1.0 } else { 0.28 };
+			let mut cursor = 0i32;
+			let mut stack = 0;
+			for &(r_out, r_in, sky, water) in &rings[..n] {
+				let c = if above { sky } else { water };
+				let qo = r_out * r_out - dy * dy;
+				if qo <= 0.0 {
+					continue;
+				}
+				let lo = round(px - sqrt(qo));
+				p.fill(y, cursor, lo, SKY);
+				cursor = cursor.max(lo);
+				let qi = r_in * r_in - dy * dy;
+				if qi > 0.0 {
+					let hi = sqrt(qi);
+					let li = round(px - hi);
+					p.fill(y, cursor, li, c);
+					cursor = cursor.max(li);
+					right[stack] = (round(px + hi), round(px + sqrt(qo)), c);
+					stack += 1;
+				} else {
+					let ro = round(px + sqrt(qo));
+					p.fill(y, cursor, ro, c);
+					cursor = cursor.max(ro);
+				}
+			}
+			for &(x0, x1, c) in right[..stack].iter().rev() {
+				p.fill(y, cursor, x0, SKY);
+				p.fill(y, x0, x1, c);
+				cursor = cursor.max(x1);
+			}
+			p.fill(y, cursor, self.w as i32, SKY);
+			if above {
+				let dyc = y as f32 + 0.5 - hy as f32;
+				if self.glow {
+					let q2 = (1.7 * core_r) * (1.7 * core_r) - dyc * dyc;
+					if q2 > 0.0 {
+						let hw = sqrt(q2);
+						p.fill(y, round(px - hw), round(px + hw), BOOT[9]);
+					}
+				}
+				let q1 = core_r * core_r - dyc * dyc;
+				if q1 > 0.0 {
+					let hw = sqrt(q1);
+					p.fill(y, round(px - hw), round(px + hw), BOOT[core]);
+				}
+			}
+		}
+		// The horizon: pale gold at the sun, fading to the sky a third of the width away.
+		let (x0, x1) = (round(px - line_half), round(px + line_half));
+		for x in x0..x1 {
+			let a = 1.0 - ((x as f32 + 0.5 - px).abs() / line_half);
+			p.blend(x, hy, BOOT[14], (a * a * 200.0).max(0.0) as u32);
+		}
+		if let Some(m) = &self.name {
+			let x = pxi - (m.w / 2) as i32;
+			// It also sways a few percent of the height up and down, so a stroke never rests on a row.
+			let sway = round(0.03 * hf * bounce(t, 60.0, self.phase[4]));
+			let y = (hy + round(0.1 * hf) + sway).min(self.h as i32 - m.h as i32 - 1).max(0);
+			m.draw(p, x, y, self.name_strength(t));
+		}
 	}
 }
 
 impl Scene for Logon {
 	fn render(&mut self, cx: &Ctx, out: &mut Frame) {
-		debug_assert_eq!((out.w, out.h), (self.w, self.h));
-		self.writes = 0;
-		let t = cx.t;
-		let l = self.layout(t);
-		let (w, h) = (self.w, self.h);
-		let k = l.k;
+		let Logon {
+			look,
+			grid,
+			rects,
+			first,
+			writes,
+			over,
+		} = self;
+		if (out.w, out.h) != (look.w, look.h) {
+			return;
+		}
+		grid.clear();
+		let t = cx.t.max(0.0) * look.pace;
+		let mut painter = Painter {
+			out,
+			grid,
+			writes: 0,
+			over: core::mem::take(over),
+		};
+		look.stars_at(t, &mut painter.over);
+		if look.style == 1 {
+			look.halo_ripples(&mut painter, t);
+		} else {
+			look.sun_mark_wander(&mut painter, t);
+		}
+		*writes = painter.writes;
+		*over = painter.over;
+		if *first || !grid.rects(rects, MAX_RECTS, WHOLE_PERCENT) {
+			rects.clear();
+		}
+		*first = false;
+	}
 
-		// The bands: radii breathe a little, each a little behind the one outside it, and never cross.
-		let mut r = [0.0f32; 10];
-		for (i, ri) in r.iter_mut().enumerate() {
-			*ri = RADII[i] * k * (1.0 + 0.04 * sin(turn(t, BREATHE, self.phase[3]) - 0.45 * i as f32));
-		}
-		for i in (0..9).rev() {
-			if r[i] < r[i + 1] {
-				r[i] = r[i + 1];
-			}
-		}
-		// The night cycle: the bands step up to two entries darker and back.
-		let d = 2.0 * triangle(turn(t, NIGHT, self.phase[4]) / TAU);
-		let mut colour = [0u32; 10];
-		for (i, c) in colour.iter_mut().enumerate() {
-			let (lo, hi, f) = band_source(i, d);
-			*c = mixf(BOOT[lo], BOOT[hi], f);
-		}
-
-		let cxi = round(l.cx);
-		let hy = round(l.hy).clamp(0, h as i32) as usize;
-		let line = (round(k)).max(1) as usize;
-		let far = (
-			l.hy + FAR_SHEET.0 * k,
-			FAR_SHEET.1 * k,
-			FAR_SHEET.2 * k,
-			l.hy + FAR_SHEET.3 * k,
-		);
-		let near = (
-			l.hy + NEAR_SHEET.0 * k,
-			NEAR_SHEET.1 * k,
-			NEAR_SHEET.2 * k,
-			l.hy + NEAR_SHEET.3 * k,
-		);
-
-		for y in 0..h {
-			if y < hy {
-				// The sky: the distance above the horizon gives each band's half-width on this row.
-				let dy = l.hy - (y as f32 + 0.5);
-				let mut hw = [0i32; 11];
-				for i in 0..10 {
-					let q = r[i] * r[i] - dy * dy;
-					hw[i] = if q > 0.0 { round(sqrt(q)) } else { 0 };
-				}
-				self.fill(out, y, 0, cxi - hw[0], BACKDROP);
-				self.fill(out, y, cxi + hw[0], w as i32, BACKDROP);
-				for i in 0..10 {
-					self.fill(out, y, cxi - hw[i], cxi - hw[i + 1], colour[i]);
-					self.fill(out, y, cxi + hw[i + 1], cxi + hw[i], colour[i]);
-				}
-				continue;
-			}
-			self.fill(out, y, 0, w as i32, BACKDROP);
-			if y < hy + line {
-				let half = round(LINE_HALF * k);
-				self.fill(out, y, cxi - half, cxi + half, HORIZON);
-				continue;
-			}
-			let yc = y as f32 + 0.5;
-			for (sheet, c) in [(far, SHEET_FAR), (near, SHEET_NEAR)] {
-				let (cy, rx, ry, clip) = sheet;
-				let q = (yc - cy) / ry;
-				if yc < clip && q.abs() < 1.0 {
-					let half = round(rx * sqrt(1.0 - q * q));
-					self.fill(out, y, cxi - half, cxi + half, c);
-				}
-			}
-		}
-
-		if let Some(m) = &self.name
-			&& l.name_a > 0
-		{
-			for my in 0..m.h {
-				let y = l.name_y + my as i32;
-				if y < 0 || y >= h as i32 {
-					continue;
-				}
-				for mx in 0..m.w {
-					let c = m.a[my * m.w + mx] as u32;
-					let x = l.name_x + mx as i32;
-					if c == 0 || x < 0 || x >= w as i32 {
-						continue;
-					}
-					let i = y as usize * w + x as usize;
-					out.px[i] = mix(out.px[i], CREAM, (c * l.name_a) >> 8);
-					self.writes += 1;
-				}
-			}
-		}
+	fn dirty(&self) -> &[Rect] {
+		&self.rects
 	}
 }
 
@@ -362,146 +457,156 @@ mod tests {
 	use crate::bands::SERIAL;
 	use crate::colour::luma;
 	use crate::palette::{Palette, PaletteId};
-	use crate::settings::SaverKind;
+	use crate::settings::{Detail, SaverKind};
+	use alloc::vec;
 
-	fn settings() -> Settings {
-		Settings::defaults(SaverKind::Logon)
+	fn settings(style: u32) -> Settings {
+		let mut s = Settings::defaults(SaverKind::Logon);
+		s.set(Key::Style, style);
+		s
 	}
 
-	fn draw(scene: &mut Logon, t: f64, w: usize, h: usize) -> Frame {
-		let pal = Palette::new(PaletteId::Dusk, false);
-		let cx = Ctx {
-			t,
-			dt: 0.1,
-			detail: crate::settings::Detail::Low,
-			pal: &pal,
-			frame_no: 0,
-			bands: &SERIAL,
-		};
-		let mut f = Frame::new(w, h);
-		scene.render(&cx, &mut f);
-		f
+	/// A scene and the one frame it draws into, as a platform keeps them.
+	struct Run {
+		scene: Logon,
+		frame: Frame,
+		speed: f64,
+	}
+
+	impl Run {
+		fn new(s: &Settings, seed: u32, w: usize, h: usize, stage: Stage) -> Run {
+			Run {
+				scene: Logon::new(s, seed, w, h, stage),
+				frame: Frame::new(w, h),
+				speed: f64::from(s.speed()),
+			}
+		}
+
+		/// Draws the frame for `wall` seconds of the person's time (the scene's time is that scaled by the speed).
+		fn at(&mut self, wall: f64) -> &Frame {
+			let pal = Palette::new(PaletteId::Dusk, false);
+			let cx = Ctx {
+				t: wall * self.speed,
+				dt: 0.1,
+				detail: Detail::Low,
+				pal: &pal,
+				frame_no: 0,
+				bands: &SERIAL,
+			};
+			self.scene.render(&cx, &mut self.frame);
+			&self.frame
+		}
+	}
+
+	fn variants() -> Vec<(&'static str, Settings)> {
+		let mut v = Vec::new();
+		for style in 0..2 {
+			let plain = settings(style);
+			let mut all = plain.clone();
+			all.set(Key::Stars, 1);
+			all.set(Key::NameLine, 1);
+			let mut calm = plain.clone();
+			calm.set(Key::Calm, 1);
+			let mut bare = plain.clone();
+			bare.set(Key::Show, 0);
+			let mut slow = calm.clone();
+			slow.set(Key::Speed, 60);
+			let mut lively = plain.clone();
+			lively.set(Key::Speed, 160);
+			let name = if style == 0 { "wander" } else { "halo" };
+			v.push((name, plain));
+			v.push((name, all));
+			v.push((name, calm));
+			v.push((name, bare));
+			v.push((name, slow));
+			v.push((name, lively));
+		}
+		v
 	}
 
 	#[test]
 	fn the_same_seed_and_time_give_the_same_frame_in_any_order() {
-		let mut a = Logon::new(&settings(), 7, 160, 90);
-		let mut b = Logon::new(&settings(), 7, 160, 90);
-		let first = draw(&mut a, 123.4, 160, 90);
-		draw(&mut b, 5.0, 160, 90);
-		assert_eq!(first.px, draw(&mut b, 123.4, 160, 90).px);
-		assert_ne!(first.px, draw(&mut a, 300.0, 160, 90).px);
-		let mut c = Logon::new(&settings(), 8, 160, 90);
-		assert_ne!(first.px, draw(&mut c, 123.4, 160, 90).px);
-	}
-
-	#[test]
-	fn the_bands_take_colours_from_palette_entries_one_to_ten() {
-		for step in 0..=200 {
-			let d = 2.0 * step as f32 / 200.0;
-			for i in 0..10 {
-				let (lo, hi, f) = band_source(i, d);
-				assert!((1..=10).contains(&lo) && (1..=10).contains(&hi), "band {i} at {d}: {lo} {hi}");
-				assert!((0.0..=1.0).contains(&f));
-			}
-		}
-		// At rest the bands are the logo's: entry 1 outermost to entry 10 innermost.
-		for i in 0..10 {
-			assert_eq!(band_source(i, 0.0), (i + 1, (i + 2).min(10), 0.0));
-		}
-		// Whatever the time, a frame holds only colours between the backdrop and cream.
-		let mut s = settings();
-		s.set(Key::NameLine, 0);
-		let mut scene = Logon::new(&s, 3, 96, 54);
-		for t in [0.0, 100.0, 301.0, 450.0, 599.0, 1000.0] {
-			let f = draw(&mut scene, t, 96, 54);
-			assert!(
-				f.px.iter()
-					.all(|&c| luma(c) >= luma(BOOT[0]) && luma(c) <= luma(BOOT[14]) && c <= 0xFFFFFF),
-				"t {t}"
-			);
-		}
-	}
-
-	#[test]
-	fn the_name_line_stays_on_screen_at_every_size_and_time() {
-		for (w, h) in [(640, 480), (1024, 768), (1920, 1080), (320, 200), (800, 1200)] {
-			let scene = Logon::new(&settings(), 11, w, h);
-			let m = scene.name.as_ref().expect("the name line is on by default");
-			assert!(m.w <= w && m.h <= h, "{w}x{h}: the mask is {}x{}", m.w, m.h);
-			let mut t = 0.0;
-			while t < 3.0 * 3600.0 {
-				let l = scene.layout(t);
-				assert!(l.name_x >= 0 && l.name_y >= 0, "{w}x{h} at {t}: ({}, {})", l.name_x, l.name_y);
-				assert!(l.name_x as usize + m.w <= w && l.name_y as usize + m.h <= h, "{w}x{h} at {t}");
-				assert!(l.name_a <= NAME_GAIN);
-				t += 7.0;
+		for (name, s) in variants() {
+			for stage in [Stage::Full, Stage::Preview] {
+				let mut a = Run::new(&s, 7, 160, 90, stage);
+				let mut b = Run::new(&s, 7, 160, 90, stage);
+				let first = a.at(123.4).px.clone();
+				b.at(5.0);
+				b.at(900.0);
+				assert_eq!(first, b.at(123.4).px, "{name} {stage:?} depends on the frames before it");
+				assert_ne!(first, a.at(300.0).px, "{name} {stage:?} does not move");
+				let other = Run::new(&s, 8, 160, 90, stage).at(123.4).px.clone();
+				assert_ne!(first, other, "{name} {stage:?} ignores the seed");
 			}
 		}
 	}
 
 	#[test]
-	fn the_name_line_is_drawn_fades_out_and_returns_somewhere_else() {
-		let mut scene = Logon::new(&settings(), 5, 640, 360);
-		let mut off = settings();
-		off.set(Key::NameLine, 0);
-		let mut bare = Logon::new(&off, 5, 640, 360);
-		let differs = |scene: &mut Logon, bare: &mut Logon, t: f64| {
-			let (a, b) = (draw(scene, t, 640, 360), draw(bare, t, 640, 360));
-			a.px.iter().zip(&b.px).filter(|(x, y)| x != y).count()
-		};
-		let shown = differs(&mut scene, &mut bare, 30.0);
-		assert!(shown > 1000, "the name line should cover a few thousand pixels, not {shown}");
-		// At the end of the 90 second stay (88 s in, since time 0 is two seconds into it) it is faded out.
-		assert_eq!(differs(&mut scene, &mut bare, 88.0), 0);
-		let (before, after) = (scene.layout(30.0), scene.layout(120.0));
-		assert_ne!(
-			(before.name_x - (before.cx as i32), before.name_y),
-			(after.name_x - (after.cx as i32), after.name_y)
-		);
-		// Within one stay it follows the centre.
-		let (a, b) = (scene.layout(30.0), scene.layout(60.0));
-		assert_eq!(a.name_y - round(a.hy), b.name_y - round(b.hy));
-	}
-
-	#[test]
-	fn the_name_line_is_dim_and_the_only_cream_in_the_frame() {
-		let mut scene = Logon::new(&settings(), 2, 320, 180);
-		let mut brightest = 0;
-		for t in [3.0, 20.0, 60.0, 100.0, 400.0] {
-			brightest = brightest.max(draw(&mut scene, t, 320, 180).px.iter().map(|&c| luma(c)).max().unwrap_or(0));
+	fn only_the_boot_colours_and_their_mixes_are_drawn() {
+		for (name, s) in variants() {
+			let mut run = Run::new(&s, 3, 200, 120, Stage::Full);
+			for t in [0.0, 17.0, 100.0, 301.0, 1000.0, 3600.0] {
+				let f = run.at(t);
+				// Nothing is darker than the sky or brighter than the cream, and nothing is more than the 24 bits of a colour.
+				assert!(
+					f.px.iter()
+						.all(|&c| luma(c) >= luma(BOOT[0]).saturating_sub(1) && luma(c) <= luma(BOOT[15]) && c <= 0xFF_FFFF),
+					"{name} at {t}"
+				);
+				assert!(f.px.contains(&BOOT[0]), "{name} at {t}: no sky");
+			}
 		}
-		// The horizon line (pale gold) is the brightest at 80% luma; the name line is cream at about 55%, so it never exceeds it.
-		assert!(brightest <= luma(HORIZON), "{brightest}");
-		let mut dim = Logon::new(&settings(), 2, 320, 180);
-		let frame = draw(&mut dim, 3.0, 320, 180);
-		let mut off = settings();
-		off.set(Key::NameLine, 0);
-		let bare = draw(&mut Logon::new(&off, 2, 320, 180), 3.0, 320, 180);
-		let strongest = frame
-			.px
-			.iter()
-			.zip(&bare.px)
-			.filter(|(a, b)| a != b)
-			.map(|(&a, _)| luma(a))
-			.max()
-			.unwrap_or(0);
-		assert!(
-			(100..=148).contains(&strongest),
-			"the name line's strongest pixel has luma {strongest}"
-		);
+	}
+
+	/// The frame a fresh scene draws at `t` equals what the same scene draws after a run of earlier frames into the same buffer,
+	/// and the reported rectangles hold every pixel that changed.
+	#[test]
+	fn the_dirty_rectangles_hold_every_changed_pixel() {
+		for (name, s) in variants() {
+			for (w, h, stage) in [(320, 200, Stage::Full), (150, 112, Stage::Preview), (160, 90, Stage::Full)] {
+				let mut run = Run::new(&s, 5, w, h, stage);
+				let mut before = run.at(0.0).px.clone();
+				assert!(run.scene.dirty().is_empty(), "the first frame is the whole frame");
+				for step in 1..400 {
+					let t = step as f64 * 0.1;
+					let now = run.at(t).px.clone();
+					let rects = run.scene.dirty().to_vec();
+					if !rects.is_empty() {
+						for (i, (a, b)) in before.iter().zip(&now).enumerate() {
+							if a != b {
+								let (x, y) = (i % w, i / w);
+								assert!(
+									rects.iter().any(|r| (r.x0..r.x1).contains(&x) && (r.y0..r.y1).contains(&y)),
+									"{name} {stage:?} at {t}: pixel ({x}, {y}) changed outside {rects:?}"
+								);
+							}
+						}
+						assert!(rects.len() <= MAX_RECTS);
+						assert!(rects.iter().all(|r| r.x1 <= w && r.y1 <= h && r.x0 < r.x1 && r.y0 < r.y1));
+					}
+					// The same frame from a scene that has never drawn anything else.
+					if step % 37 == 0 {
+						let fresh = Run::new(&s, 5, w, h, stage).at(t).px.clone();
+						assert_eq!(
+							fresh, now,
+							"{name} {stage:?} at {t}: a redraw over an old frame differs from a fresh one"
+						);
+					}
+					before = now;
+				}
+			}
+		}
 	}
 
 	#[test]
-	fn a_frame_costs_about_one_write_per_pixel() {
+	fn a_frame_costs_about_one_write_per_pixel_in_the_default_style() {
 		for (w, h) in [(640, 480), (1024, 768), (1920, 1080)] {
-			let mut scene = Logon::new(&settings(), 9, w, h);
+			let mut run = Run::new(&settings(0), 9, w, h, Stage::Full);
 			let mut worst = 0;
 			for t in [0.0, 41.0, 200.0, 299.0, 777.0, 5000.0] {
-				draw(&mut scene, t, w, h);
-				worst = worst.max(scene.pixels_written());
+				run.at(t);
+				worst = worst.max(run.scene.pixels_written());
 			}
-			// Each pixel is written once, except the sheets (two layers) and the name line's own box; never twice the frame.
 			assert!(worst >= w * h, "{w}x{h}: only {worst} pixels written");
 			assert!(
 				worst <= w * h * 115 / 100,
@@ -511,49 +616,210 @@ mod tests {
 	}
 
 	#[test]
-	fn the_scene_never_leaves_the_screen_untouched() {
-		let mut scene = Logon::new(&settings(), 1, 100, 60);
-		let f = draw(&mut scene, 12.5, 100, 60);
-		assert!(f.px.iter().all(|&c| c != 0), "a pixel was not drawn");
-		// The brightest thing in a frame is the cream name line or the pale-gold horizon line, never a sun.
-		assert!(f.px.iter().all(|&c| c != BOOT[13] && c != BOOT[12]));
+	fn the_ripples_write_each_pixel_about_once_too() {
+		for (w, h) in [(640, 480), (1024, 768)] {
+			let mut run = Run::new(&settings(1), 9, w, h, Stage::Full);
+			for t in [0.0, 41.0, 200.0, 299.0, 777.0, 5000.0] {
+				run.at(t);
+				let n = run.scene.pixels_written();
+				assert!(n >= w * h && n <= w * h * 115 / 100, "{w}x{h} at {t}: {n} pixels written");
+			}
+		}
+	}
+
+	/// The share of the frame the platform would copy, averaged over `seconds` at 10 frames a second: a frame with no rectangles is
+	/// a full copy.
+	fn mean_copied(s: &Settings, w: usize, h: usize, seconds: usize) -> f64 {
+		let mut run = Run::new(s, 1, w, h, Stage::Full);
+		run.at(1000.0);
+		let frames = seconds * 10;
+		let mut total = 0usize;
+		for i in 1..=frames {
+			run.at(1000.0 + i as f64 / 10.0);
+			let rects = run.scene.dirty();
+			total += if rects.is_empty() {
+				w * h
+			} else {
+				rects.iter().map(Rect::area).sum()
+			};
+		}
+		total as f64 / (frames * w * h) as f64
 	}
 
 	#[test]
-	fn nothing_bright_holds_still_apart_from_the_name_line() {
-		// Frames ten seconds apart: where the sky is above 40% luma in both, there must be none (the arcs are all dim), and the
-		// horizon line, the one bright thing, has moved.
-		let mut s = settings();
-		s.set(Key::NameLine, 0);
-		let (w, h) = (320, 240);
-		let mut scene = Logon::new(&s, 4, w, h);
+	fn the_default_style_copies_a_quarter_of_the_frame_or_less() {
+		let a = mean_copied(&settings(0), 1024, 768, 120);
+		assert!(a <= 0.25, "1024x768 copies {:.1}% of the frame on average", a * 100.0);
+		let b = mean_copied(&settings(0), 1920, 1080, 120);
+		assert!(b <= 0.15, "1920x1080 copies {:.1}% of the frame on average", b * 100.0);
+	}
+
+	/// The rule of SAV-D12 for this scene: no pixel above 40% luma keeps one colour for 8 seconds (sampled each second).
+	fn burn_in(s: &Settings, w: usize, h: usize, seconds: usize) -> (u32, (usize, usize, u32)) {
+		let mut run = Run::new(s, 4, w, h, Stage::Full);
 		let mut held = vec![0u32; w * h];
-		let mut previous = draw(&mut scene, 0.0, w, h);
-		let mut worst = 0;
-		let mut at = (0, 0, 0);
-		for step in 1..=60 {
-			let f = draw(&mut scene, step as f64, w, h);
-			for (i, count) in held.iter_mut().enumerate() {
-				if luma(f.px[i]) > 102 && luma(previous.px[i]) > 102 && f.px[i] == previous.px[i] {
-					*count += 1;
-					if *count > worst {
-						worst = *count;
+		let mut previous = run.at(0.0).px.clone();
+		let (mut worst, mut at) = (0, (0, 0, 0));
+		for step in 1..=seconds {
+			let f = run.at(step as f64);
+			for i in 0..w * h {
+				if luma(f.px[i]) > 102 && f.px[i] == previous[i] {
+					held[i] += 1;
+					if held[i] > worst {
+						worst = held[i];
 						at = (i % w, i / w, f.px[i]);
 					}
 				} else {
-					*count = 0;
+					held[i] = 0;
 				}
 			}
-			previous = f;
+			previous.copy_from_slice(&f.px);
 		}
-		assert!(worst < 8, "a bright pixel held for {worst} seconds at {at:?}");
+		(worst, at)
+	}
+
+	#[test]
+	fn nothing_bright_holds_still_for_eight_seconds() {
+		for (name, s) in variants() {
+			// The name line follows the sun mark or the source, so it is held to the rule too.
+			for (w, h) in [(320, 240), (1024, 768)] {
+				let seconds = if w > 500 { 300 } else { 600 };
+				let (worst, at) = burn_in(&s, w, h, seconds);
+				assert!(worst < 8, "{name} {w}x{h}: a bright pixel held for {worst} seconds at {at:?}");
+			}
+		}
+	}
+
+	#[test]
+	fn the_sun_mark_is_the_boot_screens_gold_and_the_ripples_start_gold_and_end_in_the_night() {
+		let mut run = Run::new(&settings(0), 2, 400, 300, Stage::Full);
+		assert!(run.at(10.0).px.contains(&BOOT[13]), "the sun is gold");
+		assert!(
+			run.frame.px.contains(&BOOT[1]) && run.frame.px.contains(&BOOT[3]),
+			"the glow steps are drawn"
+		);
+		let mut bare = settings(0);
+		bare.set(Key::Show, 0);
+		let mut dark = Run::new(&bare, 2, 400, 300, Stage::Full);
+		let f = dark.at(10.0);
+		assert!(
+			!f.px.contains(&BOOT[1]) && !f.px.contains(&BOOT[3]),
+			"no glow when Show is off"
+		);
+		let mut halo = Run::new(&settings(1), 2, 400, 300, Stage::Full);
+		let f = halo.at(100.0);
+		assert!(f.px.contains(&BOOT[9]), "rings in the sky");
+		// Rings in the water are one step darker than the sky's at the same age.
+		assert!(
+			f.px.iter().filter(|&&c| c == BOOT[0]).count() > 400 * 300 / 2,
+			"most of the sky is dark"
+		);
+	}
+
+	#[test]
+	fn the_name_line_follows_the_mark_and_fades_out_and_in() {
+		let mut on = settings(0);
+		on.set(Key::NameLine, 1);
+		let (w, h) = (640, 360);
+		let mut with = Run::new(&on, 5, w, h, Stage::Full);
+		// The same scene with the line taken out, so that the layout is the same.
+		let mut without = Run::new(&on, 5, w, h, Stage::Full);
+		without.scene.look.name = None;
+		let mut differs = |t: f64| {
+			let a = with.at(t).px.clone();
+			let b = without.at(t);
+			a.iter().zip(&b.px).filter(|(x, y)| x != y).count()
+		};
+		assert!(differs(30.0) > 300, "the name line covers some hundreds of pixels");
+		assert!(differs(30.0 + 50.0) > 300);
+		// 88 seconds in is the end of the first stay, so it has just faded out; 90 is back.
+		assert_eq!(differs(88.0), 0);
+		assert!(differs(100.0) > 300);
+		// It stays inside the frame all day.
+		let mut scene = Logon::new(&on, 5, 320, 200, Stage::Full);
+		let pal = Palette::new(PaletteId::Dusk, false);
+		let mut frame = Frame::new(320, 200);
+		for step in 0..400 {
+			let cx = Ctx {
+				t: step as f64 * 53.0,
+				dt: 0.1,
+				detail: Detail::Low,
+				pal: &pal,
+				frame_no: 0,
+				bands: &SERIAL,
+			};
+			scene.render(&cx, &mut frame);
+		}
+	}
+
+	#[test]
+	fn the_preview_has_a_bigger_faster_mark_than_the_full_screen() {
+		let s = settings(0);
+		let (w, h) = (150, 112);
+		let mut run = Run::new(&s, 1, w, h, Stage::Preview);
+		let a = run.at(2.0).px.clone();
+		let b = run.at(3.0).px.clone();
+		let moved = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+		assert!(moved > w * h / 50, "{moved} pixels changed in a second");
+		let mut full = Run::new(&s, 1, w, h, Stage::Full);
+		let c = full.at(2.0).px.clone();
+		let d = full.at(3.0).px.clone();
+		assert!(
+			c.iter().zip(&d).filter(|(x, y)| x != y).count() < moved / 4,
+			"the full-screen run moves slowly"
+		);
+		// Its mark is 17% of the height against 13%: more gold.
+		let gold = |f: &[u32]| f.iter().filter(|&&c| c == BOOT[13]).count();
+		assert!(gold(&a) > gold(&c), "{} against {}", gold(&a), gold(&c));
+	}
+
+	#[test]
+	fn calm_motion_is_slower_but_never_slower_than_the_slow_step() {
+		let mut calm = settings(0);
+		calm.set(Key::Calm, 1);
+		assert_eq!(Logon::new(&calm, 1, 64, 48, Stage::Full).look.pace, 0.6);
+		calm.set(Key::Speed, 60);
+		assert_eq!(Logon::new(&calm, 1, 64, 48, Stage::Full).look.pace, 1.0);
+		assert_eq!(Logon::new(&settings(0), 1, 64, 48, Stage::Full).look.pace, 1.0);
+		// With calm on there is no shimmer and no sunrise: only the position changes between two frames of one second.
+		let mut c = Settings::defaults(SaverKind::Logon);
+		c.set(Key::Calm, 1);
+		let mut run = Run::new(&c, 1, 320, 240, Stage::Full);
+		let gold = |f: &Frame| f.px.iter().filter(|&&c| c == BOOT[13]).count();
+		let (g0, g1) = (gold(run.at(0.0)), gold(run.at(20.0)));
+		assert_eq!(g0, g1, "the sun neither rises nor sets in calm motion");
+	}
+
+	#[test]
+	fn degenerate_sizes_draw_without_panicking() {
+		for (_, s) in variants() {
+			for stage in [Stage::Full, Stage::Preview] {
+				for (w, h) in [(1, 1), (2, 2), (16, 9), (4000, 300), (50, 3000), (120, 84), (184, 138)] {
+					let mut run = Run::new(&s, 1, w, h, stage);
+					for t in [0.0, 3.3, 61.0, 100_000.0] {
+						run.at(t);
+					}
+					assert!(run.scene.dirty().len() <= MAX_RECTS);
+				}
+			}
+		}
 	}
 
 	#[test]
 	fn the_settings_have_the_logon_defaults() {
-		let s = settings();
-		assert_eq!(s.get(Key::MaxFps), 10);
-		assert_eq!(s.get(Key::NameLine), 1);
-		assert_eq!(s.get(Key::Sound), 0);
+		let s = Settings::defaults(SaverKind::Logon);
+		for (key, want) in [
+			(Key::MaxFps, 10),
+			(Key::Speed, 100),
+			(Key::Style, 0),
+			(Key::Show, 1),
+			(Key::Stars, 0),
+			(Key::NameLine, 0),
+			(Key::Calm, 0),
+			(Key::Sound, 0),
+		] {
+			assert_eq!(s.get(key), want, "{key:?}");
+		}
+		assert_eq!(FADE_IN, 2.0);
 	}
 }

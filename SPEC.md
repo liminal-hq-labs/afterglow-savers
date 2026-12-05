@@ -172,42 +172,45 @@ A second, much smaller program for Windows 3.0, 3.1 and 3.11 (SAV-D23, SAV-D37):
 
 ## 12. Afterglow Logon (`AGLOGON.SCR`)
 
-A seventh, cheap saver for an idle logon screen (SAV-D85). It continues the boot logo into the logon desktop: the logo's stepped dusk arcs after the sun has set. Its scene is in [docs/scenes.md](docs/scenes.md#logon); its look and sources in [docs/art.md](docs/art.md#the-boot-palette-and-the-logon-saver); how ReactOS 0.4.16 can run it in [docs/reactos-scr.md](docs/reactos-scr.md#at-the-logon-screen).
+A seventh, cheap saver for an idle logon screen (SAV-D85). It carries the boot screen into the logon desktop with the Start orb's sun mark drifting a dark sky, or, as a second style, a small sun letting go of halo rings (SAV-D94). Its scene is in [docs/scenes.md](docs/scenes.md#logon); its look and sources in [docs/art.md](docs/art.md#the-boot-palette-and-the-logon-saver); how ReactOS 0.4.16 can run it in [docs/reactos-scr.md](docs/reactos-scr.md#at-the-logon-screen).
 
 - **Kind.** `Logon`, registry name `Logon`, in no default component list and never in the Collection (the Collection's `Savers` mask has no bit for it). It is a standalone file with its own budget (below) outside the five main files' 1.5 MiB.
 - **Behaviour.** The common full-screen behaviour of §4 and the preview of §5, with these differences:
-  - **Silent** (SAV-D86). It never opens a wave device, whatever `Sound` says. The settings dialog still shows the common controls, with `Sound` and `Volume` accepted and ignored.
-  - **No writes** (SAV-D86). Only the settings dialog writes, as for every saver; the full-screen run touches no file and no registry value.
+  - **Silent** (SAV-D86). It never opens a wave device. It has no `Sound` or `Volume` setting.
+  - **No writes** (SAV-D86). Only the settings dialog writes; the full-screen run touches no file and no registry value.
   - **No other window** than its one full-screen window (or the preview's child window).
   - **The boot palette** (SAV-D88), not a chosen palette: `Palette` and `Light` are not settings of `Logon`. They are not shown, not stored and not read, so a value in its key is ignored.
-  - **No finishing chain** by default: `Bloom`, `Streaks`, `Grain` and `Vignette` default to 0 (they still work if a person sets them).
-  - **Fades** stay on: the start fades up from black over one second (§4), and the name line fades (below).
-- **Defaults** for the common values, which replace §7's for `Logon`:
+  - **No finishing chain, and no render scale or detail**: the scene draws the frame itself at the window's size, and a person's `Bloom`, `Streaks`, `Grain`, `Vignette`, `Letterbox`, `Fades`, `RenderScale` and `Detail` are not settings of `Logon` and are ignored.
+  - **Fade-in.** The start fades up from black over two seconds (SAV-D95), instead of the one second of §4.
+  - **Dirty rectangles.** After the fade-in a frame is drawn into one persistent buffer and only the rectangles the scene reports as changed are copied to the screen (SAV-D98).
+- **Styles** (`Style`, SAV-D94): 0, "Sun mark wander" (the default): the Start orb's mark bounces slowly about the sky carrying a stepped glow; 1, "Halo ripples": a small sun on a horizon lets go of a stepped halo every six seconds that rises into the sky and spreads across the water. Both are drawn with the boot screen's sixteen colours.
+- **Settings.** The registry values of `Logon` are these and no others; a stored value outside the choices reads as the default.
 
-| Value | Default for `Logon` |
-| --- | --- |
-| `Sound` | 0 |
-| `RenderScale` | 100 |
-| `Detail` | 0 (Low) |
-| `MaxFps` | 10 (the dialog offers 10, 15, 20 and 30) |
-| `Bloom`, `Streaks`, `Grain`, `Vignette` | 0 |
-| `Fades` | 1 |
-| `Letterbox` | 0 |
-| `Speed` | 100 |
-| `Seed` | 0 (the seed only picks the starting point on the drift and the breathing phases) |
+| Value | Shown as | Default | Choices |
+| --- | --- | --- | --- |
+| `Style` | Style | 0 | Sun mark wander (0), Halo ripples (1) |
+| `Speed` | Speed | 100 | Slow (60), Normal (100), Lively (160) |
+| `Show` | Show | 1 | Sun mark only (0), Sun mark and glow (1) |
+| `Stars` | Stars in the sky | 0 | off, on |
+| `NameLine` | Show the name | 0 | off, on |
+| `Calm` | Calm motion | 0 | off, on |
+| `MaxFps` | Frames per second at most | 10 | 5, 10, 15 |
+| `Seed` | none (registry only) | 0 | 0 for a new one each start; anything else fixes the starting phases |
 
-- **Settings dialog.** The plain dialog (§9): the Afterglow one needs a palette, which `Logon` does not have (SAV-D92). It lists the common settings that apply, `NameLine`, and the frame caps 10, 15, 20 and 30.
-- **Name line** (`NameLine`, default 1). "Afterglow" with "FOR REACTOS" under it, in the boot logo's wordmark, drawn once at start into an alpha mask. It is a descriptive name, not a ReactOS logo, and says nothing about the project's status (the logon banner does). It moves every 90 seconds (scenes.md).
-- **Budgets** (SAV-D89), each a check in the repository or in the pull request that adds the scene:
+- **Name line** (`NameLine`, default 0). "Afterglow" with "FOR REACTOS" under it, in the boot logo's wordmark, drawn once at start into an alpha mask. It is a descriptive name, not a ReactOS logo, and says nothing about the project's status (the logon banner does). It follows the sun mark (or sways under the ripples' horizon) and fades out and in every 90 seconds (scenes.md).
+- **Calm** (`Calm`, SAV-D97): the motion runs at the Slow step if the speed is above it, the sun neither rises nor sets, the water does not shimmer, the glow does not breathe, and the saver draws 5 frames a second. Motion never goes below 60% of the normal speed, so the burn-in rule holds (SAV-D99).
+- **Budgets** (SAV-D89, SAV-D100), each a check in the repository or in the pull request that changes the scene:
 
 | Budget | Value |
 | --- | --- |
-| File size | `AGLOGON.SCR` (i586) at most 160 KiB, checked by `scripts/check-sizes.sh` |
-| CPU at the defaults, 1024 × 768 × 32, KVM guest | At most about 3% of one core: flat out, `fpscheck.exe` must show at least 330 frames a second (10 / 330 is 3%) |
+| Draw time, default style, host | At most 0.3 ms at 1024 × 768 and 0.8 ms at 1920 × 1080 (`logon cost`, reported) |
+| Pixels drawn per frame | At most 1.15 times the frame (a unit test) |
+| Area copied per frame, default style | At most 25% of the frame at 1024 × 768 and 15% at 1920 × 1080, on average over 120 seconds at 10 frames a second (a unit test) |
 | Pentium III estimate | At most 25% at 800 × 600 (`savers-preview bench`) |
 | Start-up, including the name line's mask | At most 50 ms on the host |
 | Working set in the guest | At most 6 MB |
-| Burn-in | The `burn_in` test, with the name-line exception in scenes.md |
+| Burn-in | The `burn_in` tests: both styles, every option, the Slow step and calm motion |
 | Defaults | A `settings.rs` test for the table above |
+| Golden frames | `tests/golden/logon_v2.txt`: both styles, both stages, five sizes, and each option |
 
 - **The fork's contract** (SAV-D90). Afterglow for ReactOS commits `AGLOGON.SCR` as a built file pinned to a commit of this repository and proves the bytes by rebuilding it. So `scripts/build-scr.sh OUT_DIR` writes `AGLOGON.SCR` as a seventh file (and in `SHA256SUMS`), the output stays byte-identical in any directory, and the file is a standalone program that imports only what the other `.scr` files import (`platforms/win32/imports.allow`). reactos-liminal's recipe ignores outputs it does not list, so it is unaffected ([docs/reactos-integration.md](docs/reactos-integration.md)).

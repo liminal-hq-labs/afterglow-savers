@@ -16,6 +16,7 @@ pub mod cracktro;
 pub mod ghostwriter;
 pub mod ink;
 pub mod logon;
+pub mod logon_mark;
 pub mod logon_wordmark;
 pub mod maze;
 pub mod twilight;
@@ -29,6 +30,6 @@ pub fn build(kind: SaverKind, settings: &Settings, seed: u32, w: usize, h: usize
 		SaverKind::Maze => Box::new(maze::MazeScene::new(settings, seed, w, h)),
 		SaverKind::Twilight => Box::new(twilight::Twilight::new(settings, seed, w, h)),
 		SaverKind::Ink => Box::new(ink::Ink::new(settings, seed, w, h)),
-		SaverKind::Logon => Box::new(logon::Logon::new(settings, seed, w, h)),
+		SaverKind::Logon => Box::new(logon::Logon::new(settings, seed, w, h, logon::Stage::Full)),
 	}
 }

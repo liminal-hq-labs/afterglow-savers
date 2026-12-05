@@ -6,7 +6,7 @@ The storyboard for the four savers, the collection and the logon saver: what the
 
 An XP-era screensaver protected a CRT by never holding still. These keep that duty and add a modern, cinematic finish: every scene is a moving picture in the Afterglow palettes, finished by the same post-processing chain (glow, anamorphic streaks, vignette, fine grain, optional letterbox and slow fades). Branding is only the palette and the shapes: stepped bands, round suns, soft horizons. No wordmark, except the credits the cracktro's scroller reads out and the logon saver's name line.
 
-What none of them is: a sunset or sunrise scene, phosphor trails, halo rings, bouncing suns, a card cascade, or a kaleidoscope. The logon saver is the one deliberate exception to both rules (SAV-D87): it shows the sky after the sun has set, with no sun drawn, and a moving name line; it is described under [Logon](#logon).
+What none of them is: a sunset or sunrise scene, phosphor trails, halo rings, bouncing suns, a card cascade, or a kaleidoscope. The logon saver is the one deliberate exception to both rules (SAV-D87, SAV-D94): it draws the Start orb's small sun mark, bouncing slowly about a dark sky, or a sun that lets go of halo rings, and may show a descriptive name line; it is described under [Logon](#logon).
 
 ## The burn-in rule
 
@@ -16,7 +16,7 @@ Every scene obeys one rule, checked by eye in the preview strips and by `burn_in
 - **Dark is calm.** Most of the screen is dark most of the time (mean luma under about 35%), which is also what makes the glow read.
 - **Grain keeps every pixel alive.** At its default strength the film grain changes every pixel by a level or two every frame, so even a dark corner is never static.
 - **Overlays never park.** The letterbox bars are pure black (safe), and no logo, clock or text stays in one place.
-- **One exception: the logon saver's name line** (SAV-D87). It drifts with the arcs at about half a pixel a second, so its strokes' middles can keep a luma above 40% for longer than 8 seconds, and it is relocated and faded every 90 seconds. The `burn_in` test therefore masks the name line's box and checks that box on its own: nothing there holds a pixel above 40% luma for more than 90 seconds, and the line is at most 55% cream. Everything else in the logon scene, the horizon line included, obeys the 8-second rule.
+- **The logon saver's name line is held to it too** (SAV-D94). It follows the sun mark, or sways under the ripples' horizon, so no stroke rests on a pixel; SAV-D87's 90-second exception is retired. The line is at most 55% cream.
 
 ## The quality ladder
 
@@ -145,31 +145,48 @@ An extra file, `AGQUILL.SCR`, listed as "Quill Ghostwriter" once installed. It i
 
 ## Logon
 
-*The boot logo's sky after the sun has set: stepped dusk arcs that drift and breathe over a dark horizon, for a logon screen nobody is touching.*
+*The Start orb's sun mark wandering a dark sky, or a small sun letting go of halos, for a logon screen nobody is touching.*
 
-The saver for an idle logon screen (SAV-D85), made to continue the boot screen into the logon desktop: the same sixteen colours and the same stepped arcs, now at rest. It is the cheapest scene in the set on purpose, and the only one that is silent, has no finishing chain and shows a name. It is an exception to "no sunset" and "no wordmark" (SAV-D87): the sun is already gone, so nothing in the frame is a sun, and the only words are the descriptive "Afterglow / FOR REACTOS" (SAV-D88).
+The saver for an idle logon screen (SAV-D85), made to carry the boot screen into the logon desktop: the same sixteen colours, now at rest and cheap enough to leave running for days. It is one scene with two styles (SAV-D94), the only scene that is silent and has no finishing chain, and an exception to "no sunset" and "no halo rings" (SAV-D87, SAV-D94): the sun is the boot screen's gold `#ffaa40` with a pale-gold cap, and the only words are the optional, descriptive "Afterglow / FOR REACTOS" (SAV-D88).
 
-**How it works.** The sky is the logo's stepped concentric bands, drawn as filled circles from the outermost (palette entry 1, night) to the innermost (entry 10, rose) about a centre below the horizon, so each band shows as an arc. For each row of pixels the span of each circle is solved analytically (a square root per band per row, in fixed point) and filled with a run of one colour: no per-pixel noise, texture or finishing pass. Below the horizon are the two dark "sheets" of the logo (entries 2 and 4) and a thin pale-gold line (entry 14) on the horizon itself. The backdrop is entry 0, `#090e2a`. The name line's alpha mask (about 400 × 120 pixels) is built once at start from the boot logo's outlined wordmark (art.md) and blended each frame.
+**Two styles, one scene function.** The full screen, the `/p` monitor in Display Properties and the settings dialog's pane all call the same scene, each at its real size. `Stage::Preview` changes three constants and nothing else: the mark is 17% of the height (13% full screen), it travels at 14% of the height a second (2.2%), and the sun rises and sinks every 12 seconds (47). A frame is a pure function of the time and the seed, so any moment can be drawn alone, in any order.
 
-**Second by second** (one 12-minute drift, a 10-minute night cycle and a 90-second name-line cycle, none of them aligned; the seed sets only the starting phases, so every start looks a little different):
+### Sun mark wander (the default)
 
-- **0–1 s.** The screen fades up from black onto a still sky: the arcs, the horizon line and the sheets. The name line is already faded in.
-- **Always.** The arcs' centre drifts along the horizon on a slow Lissajous path that takes about 12 minutes to cross the middle third of the screen. The horizon line rises and falls by about 3% of the height on a 7-minute period, with a smaller swell of about 1% over 30 seconds so the line's pixels never rest for as long as 8 seconds (at 320 × 240 a one-pixel line holds a row for about 6).
-- **Every 50 seconds.** Each band's radius breathes by 4% on a 50-second sine, phase-shifted per band, so a soft ripple travels outward through the arcs.
-- **Every 10 minutes.** The bands step one or two palette entries darker, towards night, and back, so the sky slowly dims and brightens.
-- **Every 90 seconds.** The name line fades out over 2 seconds and returns over 2 seconds at a new point on the drift path, beneath the horizon. Between those moments it moves with the arc centre.
-- **No wow moment, no cut, no sound.** The point is that nothing happens.
+The mark of the Start orb (two stepped rings, a gold half sun, a cream horizon line and the sun's reflection) bounces about the sky at a constant 2.2% of the screen height a second along each axis, with the two axes' periods never in step, so it visits the whole screen over a few minutes like a slow bouncing logo. It carries a stepped glow of its own: three discs (palette entries 1, 2 and 3) about its centre. The sun rises and sinks by a third of its height over 47 seconds, and the reflection's three dashes shimmer on a 3.7-second cycle.
 
-**Camera.** None. Everything moves by the drift of the centre and the breathing.
+**How it works.** The rings and line are made once at start into a sprite of premultiplied colour and coverage (about 0.25 MB at 1024 × 768). A frame fills each row as at most seven flat runs (the sky and the glow's three discs, a square root per disc per row), composites the sprite's non-empty run on each row at a whole-pixel position, fills the sun and its cap as row spans with two anti-aliased end pixels, and blends the three dashes. The glow does not move every frame: it hops once a second to where the mark will be half a second later, because its edges are only a few levels apart (entries 0 to 3), so the hop is faint and the frames between change only the mark's box (SAV-D98).
 
-**Palette.** The boot logo's 16 colours exactly (art.md), not one of the five palettes: the backdrop and night bands from entry 0 to 4, dusk bands 5 to 7, rose 8 to 10, the horizon line in pale gold (14), the name line in cream (15) at about 55%. The `Palette` and `Light` settings do not apply.
+### Halo ripples
 
-**Settings.** `NameLine` (on by default) and the common settings with the `Logon` defaults (SPEC §12).
+A small sun sits on a horizon and lets go of a stepped halo every six seconds (2.5 in the preview). Up to six rings are alive at once; each is born at the sun, grows at a fixed speed, widens, and steps from rose (entry 10) to night (entry 1) over 30 seconds. Below the horizon each ring is a flattened ellipse one palette step darker, so the halos read as rising into the sky and spreading across water. The sun's core flashes bright gold at each birth and fades to rose over the six seconds, with a stepped glow disc behind it. The source drifts across the middle half of the screen over 15 minutes and the horizon rises and falls by 5% of the height over 6 minutes, both at constant speed. A thin pale-gold line marks the horizon, brightest at the sun.
 
-**Ladder.** Low only is the default and the target: bands drawn as flat runs. High (not a default) softens each band's edge with a one-pixel dither and renders the breathing at a finer step. Medium draws as Low and Ultra as High, as there is nothing more to add. The finishing chain is off at every rung unless a person turns it on.
+**How it works.** The rings' bands are narrower than the gap between them, so no two overlap: each row is the sky, then each ring's left edge, then the same on the right, a flat run for each, so every pixel is drawn once. It is the cheapest scene to draw and the costliest to copy: the rings' edges sweep most of the screen, so a platform copies the whole frame (SAV-D98).
 
-**Cost.** Each frame is O(rows × bands) span fills plus the name line's blend, then the shell's `StretchDIBits`. A full 1024 × 768 frame should take well under 1 ms on the host, and the blit is the main cost. The budgets are in SPEC §12.
+### Options
 
-**Burn-in.** The arcs' edges and the horizon line move continuously, and the bands are all below 40% luma, so the 8-second rule holds for everything but the name line, which has its own exception (see [The burn-in rule](#the-burn-in-rule)). Most of the frame is the backdrop, so the mean luma is far under 35%.
+- **Show** (default on): the mark with its stepped glow, or the sun alone (the halo style's glow is the disc behind its core).
+- **Stars** (default off): about one per 3,500 pixels (one per 900 in the preview), each twinkling once in 10 to 17 seconds in three levels of cream and then coming back somewhere else; a star changes six times in its life, never on every frame. They sit behind the mark and the rings.
+- **Show the name** (default off): "Afterglow" over "FOR REACTOS", in the boot logo's wordmark, made once into an alpha mask. In the first style it sits under the mark and moves with it; in the second it sits under the horizon and sways a few percent of the height. Its strength is at most 55% cream. It fades out for two seconds and back in every 90 seconds.
+- **Calm motion** (default off): the speed drops to the Slow step (60%) if it is above it, the sun neither rises nor sets, the water does not shimmer, the glow does not breathe, and the platform draws 5 frames a second. Motion never goes below the Slow step, so the burn-in rule still holds (SAV-D99).
+- **Speed** (Slow 60, Normal 100, Lively 160), **Frames a second** (5, 10, 15; default 10) and **Seed** (a registry-only value).
 
-**Fallback.** If the arcs miss the CPU budget in a ReactOS guest, the fallback is "Belt of Venus": horizontal stepped bands (the Earth's-shadow wedge rising from the horizon with the rose belt on its edge, about 40 sparse stars fading in as it darkens), rendered as a single one-pixel-wide column stretched across the width, with the same name line. It is an O(height) render. It is not built unless needed.
+**Second by second** (nothing is timed to the person; the seed sets only the starting phases, so every start looks a little different):
+
+- **0–2 s.** The screen fades up from black over two seconds (the platform does this, with full-frame copies; SAV-D95).
+- **Always.** The mark crosses the screen at constant speed, bouncing off each edge; the glow hops once a second; the water shimmers every 3.7 s and the glow breathes by 4% over 23 s (unless calm).
+- **Every 47 seconds.** The sun sinks a third of its height and rises again.
+- **Every 90 seconds** (name on). The name line fades out over two seconds and returns over two.
+- **No wow moment, no cut, no sound.** The point is that nothing happens quickly.
+
+**Camera.** None.
+
+**Palette.** The boot logo's 16 colours exactly (art.md), not one of the five palettes: the sky from entry 0, the glow from entries 1 to 3, rings from entries 6 and 9, the sun in 13 with a pale-gold cap in 14, the reflection in 12, the horizon line and the name in cream (15). The `Palette` and `Light` settings do not apply.
+
+**Ladder.** Low only is the default and the target; the render scale and detail settings do not apply to the logon saver, and the finishing chain is off.
+
+**Cost.** The mark style at its defaults draws in about 0.24 ms at 1024 × 768 and 0.56 ms at 1920 × 1080 on the host, and a platform that copies only the reported rectangles copies about 13% of the frame on average, which is an estimated 0.8% of one core at 10 frames a second in a KVM guest at 1024 × 768 and 1.5% at 1920 × 1080. The ripples draw in a similar time but are copied whole: an estimated 2.0% and 5.1%. Stars add a few rectangles a frame. The measured table is in SAV-D100, and SPEC §12 has the budgets.
+
+**Burn-in.** The mark never stops, so no pixel above 40% luma keeps one colour for 8 seconds: the longest a pixel of the sun stays in the sun is about 7 seconds at the Slow step, which is why the base speed is 2.2% of the height a second and nothing, calm included, goes below 60% of it (SAV-D99). The `burn_in` tests run both styles and every option for 600 seconds at 320 × 240 and 300 seconds at 1024 × 768. The name line follows the mark (or sways under the ripples' horizon), so it needs no exception; SAV-D87's 90-second allowance is retired. Most of the frame is the backdrop, so the mean luma is about 8%.
+
+**Fallback.** If the mark misses the CPU budget in a ReactOS guest, the fallback is "Belt of Venus": horizontal stepped bands (the Earth's-shadow wedge rising from the horizon with the rose belt on its edge, about 40 sparse stars fading in as it darkens), rendered as a single one-pixel-wide column stretched across the width, with the same name line. It is an O(height) render. It is not built unless needed.

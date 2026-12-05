@@ -50,14 +50,14 @@ The Afterglow settings dialog's banners and palette swatches are drawn from the 
 | Entries | Colours | Role |
 | --- | --- | --- |
 | 0 | `#090e2a` | The backdrop (the boot screen and the logon desktop) |
-| 1 to 4 | `#0d1336 #121741 #1a2050 #1f2554` | Night bands and the two horizon sheets (2 and 4) |
-| 5 to 7 | `#2a3164 #35366a #42396c` | Dusk bands |
-| 8 to 10 | `#523d6c #643f68 #7a4562` | Dusk to rose bands; 10 is the innermost arc |
-| 11 to 13 | `#b8893a #e89930 #ffaa40` | Deep gold, gold and bright gold (the sun and caption on the boot screen; not drawn as a sun here) |
-| 14 | `#ffd08e` | Pale gold: the horizon line |
-| 15 | `#fff3de` | Cream: the name line |
+| 1 to 4 | `#0d1336 #121741 #1a2050 #1f2554` | The mark's glow (1 to 3) and the ripples' oldest rings |
+| 5 to 7 | `#2a3164 #35366a #42396c` | Dusk rings (6 is the mark's outer ring) |
+| 8 to 10 | `#523d6c #643f68 #7a4562` | Dusk to rose rings (9 is the mark's inner ring; 10 is the newest ripple) |
+| 11 to 13 | `#b8893a #e89930 #ffaa40` | Deep gold, gold (the reflection) and bright gold (the sun, as on the boot screen) |
+| 14 | `#ffd08e` | Pale gold: the sun's cap and the ripples' horizon line |
+| 15 | `#fff3de` | Cream: the mark's horizon line, the stars and the name line |
 
-The values are copied into the core (`scenes/logon.rs`) at a pinned `afterglow-themes` commit, as the five palettes are, and the generator's `--check` compares them.
+The values are copied into the core (`scenes/logon.rs`, drawn by `scenes/logon_mark.rs`) at a pinned `afterglow-themes` commit, as the five palettes are, and the generator's `--check` compares them.
 
 **The wordmark.** The name line, "Afterglow" over "FOR REACTOS", is the outlined Noto Sans wordmark in `desktop/boot/boot-logo.svg` at the same pinned commit, taken as paths and not set from a font. `art/gen-logon-wordmark.py` reads the master, writes the path table the core fills into an alpha mask (`scenes/logon_wordmark.rs`, generated and never edited by hand), and compares it with `--check`. No ReactOS logo or wordmark other than the descriptive "for ReactOS" appears (SAV-D88).
 
