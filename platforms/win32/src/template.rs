@@ -14,6 +14,9 @@ pub const FIELD_BASE: u16 = 1000;
 pub const FIELD_STEP: u16 = 8;
 /// The multi-line text editor.
 pub const TEXT_ID: u16 = 900;
+/// The logon saver's live pane (a black rectangle the program draws in), and the line under it that says who may change the saver.
+pub const PANE_ID: u16 = 950;
+pub const NOTE_ID: u16 = 951;
 /// The Defaults button; OK and Cancel keep the system's 1 and 2.
 pub const DEFAULTS_ID: u16 = 100;
 pub const OK_ID: u16 = 1;
@@ -390,6 +393,9 @@ pub(crate) fn place(b: &mut Builder, fields: &[(usize, Field)], x: i16, mut y: i
 /// Builds the settings dialog of a saver: Look and Quality on the left, Finish on the right, the scene's own settings under them, then
 /// the buttons.
 pub fn build(kind: SaverKind) -> Template {
+	if kind == SaverKind::Logon {
+		return build_logon();
+	}
 	let all: Vec<(usize, Field)> = fields(kind).enumerate().collect();
 	// The Scroller check box shares the text field's label row (it is what the field waits for), so it is not a row of its own.
 	let group_of = |n: u8| -> Vec<(usize, Field)> {
@@ -503,6 +509,90 @@ pub fn build(kind: SaverKind) -> Template {
 	b.finish()
 }
 
+/// The logon saver's dialog (SAV-D95): the live pane at the left, and at its right one group with the style, the speed, the glow, the
+/// frame rate and the three check boxes; under them the line for a person who may not change the saver, then the buttons. The seed
+/// is a registry-only value and has no control.
+fn build_logon() -> Template {
+	let kind = SaverKind::Logon;
+	let all: Vec<(usize, Field)> = fields(kind).enumerate().collect();
+	let pick = |keys: &[Key]| -> Vec<(usize, Field)> {
+		keys.iter()
+			.filter_map(|&key| all.iter().copied().find(|(_, f)| f.key == key))
+			.collect()
+	};
+	let rows = pick(&[
+		Key::Style,
+		Key::Speed,
+		Key::Show,
+		Key::MaxFps,
+		Key::Stars,
+		Key::NameLine,
+		Key::Calm,
+	]);
+	let pane = (160i16, 120i16);
+	let group_x = MARGIN + pane.0 + GAP;
+	let group_w = 184i16;
+	let inner = group_w - PAD * 2;
+	let body = run_height(&rows, inner);
+	let group_h = (GROUP_TOP + body + GROUP_BOTTOM).max(pane.1);
+	let note_y = MARGIN + group_h + 6;
+	let buttons_y = note_y + 2 * LINE + 6;
+	let width = group_x + group_w + MARGIN;
+	let height = buttons_y + HEIGHT + MARGIN;
+
+	let mut b = Builder {
+		bytes: Vec::new(),
+		items: 0,
+		ids: Vec::new(),
+		taken: 0,
+		next_group: false,
+	};
+	b.taken |= 1u64 << 13;
+	b.dialog_header(kind, width, height);
+	// SS_BLACKRECT: filled black until the program draws in it.
+	b.item(Class::Static, WS_BORDER | 4, "", PANE_ID, MARGIN, MARGIN, pane.0, pane.1);
+	b.group(
+		"Look and motion",
+		group_x,
+		MARGIN,
+		group_w,
+		group_h - GROUP_TOP - GROUP_BOTTOM,
+	);
+	place(&mut b, &rows, group_x + PAD, MARGIN + GROUP_TOP, inner);
+	b.item(Class::Static, 0, "", NOTE_ID, MARGIN, note_y, width - MARGIN * 2, 2 * LINE);
+	b.item(
+		Class::Button,
+		WS_TABSTOP | BS_PUSHBUTTON,
+		"&Defaults",
+		DEFAULTS_ID,
+		MARGIN,
+		buttons_y,
+		BUTTON_WIDTH,
+		HEIGHT + 2,
+	);
+	b.item(
+		Class::Button,
+		WS_TABSTOP | BS_DEFPUSHBUTTON,
+		"OK",
+		OK_ID,
+		width - MARGIN - BUTTON_WIDTH * 2 - 6,
+		buttons_y,
+		BUTTON_WIDTH,
+		HEIGHT + 2,
+	);
+	b.item(
+		Class::Button,
+		WS_TABSTOP | BS_PUSHBUTTON,
+		"Cancel",
+		CANCEL_ID,
+		width - MARGIN - BUTTON_WIDTH,
+		buttons_y,
+		BUTTON_WIDTH,
+		HEIGHT + 2,
+	);
+	b.finish()
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -523,7 +613,11 @@ mod tests {
 					_ => 1,
 				})
 				.sum();
-			let expected = controls + usize::from(text_field(kind).is_some()) + 3;
+			let mut expected = controls + usize::from(text_field(kind).is_some()) + 3;
+			if kind == SaverKind::Logon {
+				// The seed has no control; the live pane and the line about who may change the saver have one each.
+				expected = controls - 1 + 2 + 3;
+			}
 			assert_eq!(t.ids.len(), expected);
 			let count = u16::from_le_bytes([t.bytes[8], t.bytes[9]]) as usize;
 			assert!(count >= expected, "the header counts every item");

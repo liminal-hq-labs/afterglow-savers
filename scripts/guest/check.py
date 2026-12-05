@@ -302,15 +302,17 @@ def main() -> int:
 			if len(parts) >= 7:
 				rates[parts[0]] = {"start_ms": int(parts[2]), "frames_per_second": int(parts[6]) / 10}
 	results["frame_rate_flat_out"] = rates
-	# Afterglow Logon (SAV-D89): it must start, draw something and end on input (the loop above), and cost at most about 3% of a core, which
-	# is a flat-out rate of at least 330 frames a second at its 10 frame cap.
+	# Afterglow Logon (SAV-D104): it must start, draw something and end on input (the loop above), and cost at most about 1% of a core at its
+	# 10 frame cap copying the rectangles it reports (at least 1,000 frames a second flat out), and at most 3% copying whole frames (at
+	# least 330); `fpscheck.exe` times both through the shell's own copy to the screen.
 	logon = results.get("logon")
 	if logon is not None:
 		logon["verdict"] = {
 			"previews": logon.get("preview_nonblank", 0) > 0.002,
 			"full_screen_ended_by_key": logon.get("tabs_after_key", 1) < 0.1,
 			"full_screen_ended_by_mouse": logon.get("tabs_after_mouse", 1) < 0.1,
-			"flat_out_at_least_330": rates.get("Logon", {}).get("frames_per_second", 0) >= 330,
+			"flat_out_rectangles_at_least_1000": rates.get("Logon", {}).get("frames_per_second", 0) >= 1000,
+			"flat_out_whole_frames_at_least_330": rates.get("LogonFull", {}).get("frames_per_second", 0) >= 330,
 		}
 	(args.out / "results.json").write_text(json.dumps({"results": results, "events": events}, indent="\t"))
 	vm.overlay.unlink(missing_ok=True)

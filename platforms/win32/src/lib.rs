@@ -23,6 +23,8 @@ mod clock;
 mod dialog;
 #[cfg(all(windows, not(test)))]
 mod dialog_v2;
+#[cfg(all(windows, not(test)))]
+mod logon;
 #[cfg(all(windows, not(test), target_arch = "x86_64"))]
 pub mod pool;
 #[cfg(all(windows, not(test)))]
@@ -40,6 +42,8 @@ mod sys;
 #[cfg(all(windows, not(test)))]
 mod waveout;
 
+#[cfg(all(windows, not(test)))]
+pub use logon::{LogonMake, Presenter, run_logon};
 #[cfg(all(windows, not(test)))]
 pub use saver::{MakeScene, MakeScore, run};
 #[cfg(all(windows, not(test)))]
@@ -88,6 +92,20 @@ macro_rules! screensaver_main {
 		#[unsafe(no_mangle)]
 		pub extern "C" fn start() -> ! {
 			let code = $crate::run($kind, $make, $score);
+			// SAFETY: ends the process.
+			unsafe { $crate::ExitProcess(code) }
+		}
+	};
+}
+
+/// The entry point of `AGLOGON.SCR`: runs the logon saver and exits with its code. `$make` is its scene maker, a `LogonMake`.
+#[cfg(all(windows, not(test)))]
+#[macro_export]
+macro_rules! logon_main {
+	($make:expr) => {
+		#[unsafe(no_mangle)]
+		pub extern "C" fn start() -> ! {
+			let code = $crate::run_logon($make);
 			// SAFETY: ends the process.
 			unsafe { $crate::ExitProcess(code) }
 		}

@@ -21,8 +21,11 @@ got="$("$objdump" -p "$exe" | awk '/DLL Name:/ {dll=tolower($3)} /^ +[0-9]+ +[A-
 # for AGCOLLCT.SCR only.
 collection() { if [ "$(basename "$exe" | tr '[:lower:]' '[:upper:]')" = AGCOLLCT.SCR ]; then cat; else grep -v ' collection$'; fi; }
 # A line ending in `notlogon` is one AGLOGON.SCR does not import: dropped for it, and the marker stripped for the others.
-notlogon() { if [ "$(basename "$exe" | tr '[:lower:]' '[:upper:]')" = AGLOGON.SCR ]; then grep -v ' notlogon$'; else sed 's/ notlogon$//'; fi; }
-allow="$(grep -v '^#' "$here/../imports.allow" | grep -v '^$' | notlogon | { if [ "$arch" = i586 ]; then grep -v ' 64$'; else grep -v ' 32$'; fi; } | collection | awk '{print $1}' | sort -u)"
+# A line ending in `64nl` is a `64` one that AGLOGON.SCR does not import.
+notlogon() { if [ "$(basename "$exe" | tr '[:lower:]' '[:upper:]')" = AGLOGON.SCR ]; then grep -v -e ' notlogon$' -e ' 64nl$'; else sed -e 's/ notlogon$//' -e 's/ 64nl$/ 64/'; fi; }
+# A line ending in `logonly` is one only AGLOGON.SCR imports: dropped for the others, and the marker stripped for it.
+logonly() { if [ "$(basename "$exe" | tr '[:lower:]' '[:upper:]')" = AGLOGON.SCR ]; then sed 's/ logonly$//'; else grep -v ' logonly$'; fi; }
+allow="$(grep -v '^#' "$here/../imports.allow" | grep -v '^$' | notlogon | logonly | { if [ "$arch" = i586 ]; then grep -v ' 64$'; else grep -v ' 32$'; fi; } | collection | awk '{print $1}' | sort -u)"
 [ -n "$got" ] || fail "no imports found (is $exe a PE file?)"
 
 lower() { tr '[:upper:]' '[:lower:]'; }

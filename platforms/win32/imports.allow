@@ -5,42 +5,47 @@
 #
 # A trailing `32` marks a function only the Pentium build imports, a trailing `64` one only the x86-64 build imports (the window-long
 # calls are named differently there), and a trailing `collection` one only AGCOLLCT.SCR imports (it looks for AGQUILL.SCR beside itself,
-# SAV-D29), and a trailing `notlogon` one that AGLOGON.SCR does not import (it is silent and has the plain settings dialog, SAV-D86). Checked by hand against the Win32 reference's "Windows 95" column. No wide-character (...W) entry points.
+# SAV-D29), a trailing `notlogon` one that AGLOGON.SCR does not import (it is silent, has no swatches and runs on one thread, SAV-D86), `64nl` one that is both `64` and `notlogon`, and a
+# trailing `logonly` one that only AGLOGON.SCR imports (its memory bitmap and its moving window, SAV-D102). Checked by hand against the Win32 reference's "Windows 95" column. No wide-character (...W) entry points.
 advapi32.dll!RegCloseKey
 advapi32.dll!RegCreateKeyExA
 advapi32.dll!RegOpenKeyExA
 advapi32.dll!RegQueryValueExA
 advapi32.dll!RegSetValueExA
 comctl32.dll!InitCommonControls
+gdi32.dll!BitBlt logonly
+gdi32.dll!CreateCompatibleDC logonly
+gdi32.dll!CreateDIBSection logonly
 gdi32.dll!CreateFontIndirectA notlogon
 gdi32.dll!CreateSolidBrush notlogon
-gdi32.dll!DeleteObject notlogon
-gdi32.dll!GetDeviceCaps
+gdi32.dll!DeleteDC logonly
+gdi32.dll!DeleteObject
+gdi32.dll!GetDeviceCaps notlogon
 gdi32.dll!GetObjectA notlogon
 gdi32.dll!GetStockObject
-gdi32.dll!SelectObject notlogon
+gdi32.dll!SelectObject
 gdi32.dll!SetBkMode notlogon
 gdi32.dll!SetStretchBltMode
 gdi32.dll!SetTextColor notlogon
 gdi32.dll!StretchDIBits
-kernel32.dll!CreateEventA 64
-kernel32.dll!CreateThread 64
+kernel32.dll!CreateEventA 64nl
+kernel32.dll!CreateThread 64nl
 kernel32.dll!ExitProcess
 kernel32.dll!GetCommandLineA
 kernel32.dll!GetFileAttributesA collection
 kernel32.dll!GetModuleFileNameA collection
 kernel32.dll!GetModuleHandleA
 kernel32.dll!GetProcessHeap
-kernel32.dll!GetSystemInfo 64
+kernel32.dll!GetSystemInfo 64nl
 kernel32.dll!GetTickCount
 kernel32.dll!HeapAlloc
 kernel32.dll!HeapFree
 kernel32.dll!HeapReAlloc
 kernel32.dll!QueryPerformanceCounter
 kernel32.dll!QueryPerformanceFrequency
-kernel32.dll!SetEvent 64
-kernel32.dll!SetThreadPriority 64
-kernel32.dll!WaitForSingleObject 64
+kernel32.dll!SetEvent 64nl
+kernel32.dll!SetThreadPriority 64nl
+kernel32.dll!WaitForSingleObject 64nl
 user32.dll!BeginPaint
 user32.dll!CallWindowProcA notlogon
 user32.dll!CreateWindowExA
@@ -63,13 +68,14 @@ user32.dll!GetDlgItem
 user32.dll!GetDlgItemTextA
 user32.dll!GetForegroundWindow
 user32.dll!GetParent notlogon
-user32.dll!GetSysColor notlogon
+user32.dll!GetSysColor
 user32.dll!GetSystemMetrics
 user32.dll!GetWindowLongA 32
 user32.dll!GetWindowLongPtrA 64
 user32.dll!InvalidateRect
 user32.dll!IsWindow
 user32.dll!LoadIconA
+user32.dll!MoveWindow logonly
 user32.dll!MsgWaitForMultipleObjects
 user32.dll!PeekMessageA
 user32.dll!PostMessageA
@@ -80,15 +86,15 @@ user32.dll!SendMessageA
 user32.dll!SetCursor
 user32.dll!SetDlgItemTextA
 user32.dll!SetFocus notlogon
-user32.dll!SetTimer notlogon
+user32.dll!SetTimer
 user32.dll!SetWindowLongA 32
 user32.dll!SetWindowLongPtrA 64
 user32.dll!ShowCursor
 user32.dll!SystemParametersInfoA
 user32.dll!TranslateMessage
-winmm.dll!waveOutClose
-winmm.dll!waveOutOpen
+winmm.dll!waveOutClose notlogon
+winmm.dll!waveOutOpen notlogon
 winmm.dll!waveOutPrepareHeader notlogon
-winmm.dll!waveOutReset
-winmm.dll!waveOutUnprepareHeader
-winmm.dll!waveOutWrite
+winmm.dll!waveOutReset notlogon
+winmm.dll!waveOutUnprepareHeader notlogon
+winmm.dll!waveOutWrite notlogon

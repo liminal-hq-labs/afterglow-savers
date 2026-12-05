@@ -182,7 +182,10 @@ A seventh, cheap saver for an idle logon screen (SAV-D85). It carries the boot s
   - **The boot palette** (SAV-D88), not a chosen palette: `Palette` and `Light` are not settings of `Logon`. They are not shown, not stored and not read, so a value in its key is ignored.
   - **No finishing chain, and no render scale or detail**: the scene draws the frame itself at the window's size, and a person's `Bloom`, `Streaks`, `Grain`, `Vignette`, `Letterbox`, `Fades`, `RenderScale` and `Detail` are not settings of `Logon` and are ignored.
   - **Fade-in.** The start fades up from black over two seconds (SAV-D95), instead of the one second of §4.
-  - **Dirty rectangles.** After the fade-in a frame is drawn into one persistent buffer and only the rectangles the scene reports as changed are copied to the screen (SAV-D98).
+  - **Dirty rectangles.** After the fade-in a frame is drawn into one persistent buffer, copied into a memory bitmap, and only the rectangles the scene reports as changed are copied from it to the screen; the whole frame is copied again every 30 seconds and whenever the window is painted over (SAV-D102).
+  - **Settings live in `HKEY_USERS\.DEFAULT`** (SAV-D101): `HKEY_USERS\.DEFAULT\Software\Liminal HQ\Afterglow Screensavers\Logon`, read in every mode, because Winlogon starts the saver as SYSTEM at the logon screen with nobody logged on, where `HKEY_CURRENT_USER` is that key. The settings dialog writes there, whichever user runs it. A person who may not write there sees the dialog with OK disabled and the line "Only an administrator can change the logon screen's saver."
+  - **Preview** (`/p`, SAV-D103): the window fills its parent's client area at its real size and follows it when the parent's size changes, making the scene again for the new size; a parent with no size yet gets nothing drawn until it has one. It draws 15 frames a second, at the preview stage, with the saved settings.
+  - **System settings** (SAV-D97, SAV-D103): at the start the saver asks `SPI_GETCLIENTAREAANIMATION` and, when the system answers and says animations are off, runs calm; it asks `SPI_GETHIGHCONTRAST` and, when high contrast is on, draws the mark or the rings in the window text colour on black with no glow, stars or name. It never fails on either: a system that does not answer is taken as having neither.
 - **Styles** (`Style`, SAV-D94): 0, "Sun mark wander" (the default): the Start orb's mark bounces slowly about the sky carrying a stepped glow; 1, "Halo ripples": a small sun on a horizon lets go of a stepped halo every six seconds that rises into the sky and spreads across the water. Both are drawn with the boot screen's sixteen colours.
 - **Settings.** The registry values of `Logon` are these and no others; a stored value outside the choices reads as the default.
 
@@ -197,12 +200,16 @@ A seventh, cheap saver for an idle logon screen (SAV-D85). It carries the boot s
 | `MaxFps` | Frames per second at most | 10 | 5, 10, 15 |
 | `Seed` | none (registry only) | 0 | 0 for a new one each start; anything else fixes the starting phases |
 
+- **Settings dialog** (SAV-D105). A plain dialog of its own, not §9's: a live pane at the left (160 × 120 dialog units, drawing the preview stage at the pane's real size, 15 frames a second, restarted as a choice or a check box changes), then Style, Speed, Show, Frames per second at most and the three check boxes at its right, and Defaults, OK and Cancel. The Afterglow dialog needs a palette, which `Logon` does not have (SAV-D92).
 - **Name line** (`NameLine`, default 0). "Afterglow" with "FOR REACTOS" under it, in the boot logo's wordmark, drawn once at start into an alpha mask. It is a descriptive name, not a ReactOS logo, and says nothing about the project's status (the logon banner does). It follows the sun mark (or sways under the ripples' horizon) and fades out and in every 90 seconds (scenes.md).
 - **Calm** (`Calm`, SAV-D97): the motion runs at the Slow step if the speed is above it, the sun neither rises nor sets, the water does not shimmer, the glow does not breathe, and the saver draws 5 frames a second. Motion never goes below 60% of the normal speed, so the burn-in rule holds (SAV-D99).
 - **Budgets** (SAV-D89, SAV-D100), each a check in the repository or in the pull request that changes the scene:
 
 | Budget | Value |
 | --- | --- |
+| File size | `AGLOGON.SCR` (i586) at most 130 KiB (133,120 bytes), checked by `platforms/win32/check.sh` (SAV-D104) |
+| Imports | Only what `imports.allow` lists; no C runtime, no wave function, no wide-character entry point |
+| CPU at the defaults, 1024 × 768 × 32, KVM guest | At most 1% of one core copying rectangles (`fpscheck.exe`: at least 1,000 frames a second flat out) and 3% copying whole frames (at least 330); 2% at 1920 × 1080 (SAV-D104) |
 | Draw time, default style, host | At most 0.3 ms at 1024 × 768 and 0.8 ms at 1920 × 1080 (`logon cost`, reported) |
 | Pixels drawn per frame | At most 1.15 times the frame (a unit test) |
 | Area copied per frame, default style | At most 25% of the frame at 1024 × 768 and 15% at 1920 × 1080, on average over 120 seconds at 10 frames a second (a unit test) |
