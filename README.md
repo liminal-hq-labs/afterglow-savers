@@ -24,6 +24,16 @@ Every saver plays a quiet generated soundtrack while it runs (untick "Play sound
 
 > **Status:** experimental, no releases. All four scenes, the Collection and Quill Ghostwriter render on the host and are tested; the Windows `.scr` programs are being built, then run in the ReactOS guest.
 
+## Screenshots
+
+![Four frames from the savers' own renderer on the host: Ink as folded rose, orange and violet bands on dark water, Twilight as a small painted planet with a bright star and moons, Cracktro as copper bars with glowing octagons, and Maze as a walk down a crenellated sandstone wall at dusk](docs/images/savers-ink-twilight-cracktro-maze.png)
+
+*Ink, Twilight, Cracktro and Maze (left to right, top to bottom). Each is one frame from `savers-preview` at 640 × 360, seed 1, default settings, at 20 seconds (30 for Cracktro), set in a grid and reduced to 96 colours. It is the host renderer, which the Windows `.scr` programs share; it is not a capture of the programs running, and the Collection and Ghostwriter are not shown.*
+
+![ReactOS Display Properties on the Screen Saver tab with Afterglow Twilight chosen, its planet shown in the monitor preview, and the Settings and Preview buttons](docs/images/savers-reactos-display-properties-twilight.png)
+
+*Display Properties on ReactOS, Screen Saver tab, with Afterglow Twilight chosen and its preview in the monitor. Captured in QEMU on 27 November 2026 from an earlier build of the saver, and not re-taken. It does not show the settings dialog or a saver running full-screen.*
+
 ## Install
 
 Copy the `.scr` files into `C:\ReactOS\system32` (or `C:\Windows\System32`), then pick one under **Display Properties > Screen Saver**, where **Settings** opens its options.
