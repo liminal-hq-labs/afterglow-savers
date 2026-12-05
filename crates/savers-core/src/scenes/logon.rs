@@ -78,6 +78,8 @@ struct Look {
 	glow: bool,
 	stars: bool,
 	calm: bool,
+	/// The colour of everything but the sky in high contrast.
+	mono: Option<u32>,
 	/// The factor from the time the scene is given to the time its motion runs at (1, or less for calm motion).
 	pace: f64,
 	seed: u32,
@@ -124,6 +126,12 @@ fn bounce(t: f64, period: f64, start: f32) -> f32 {
 
 impl Logon {
 	pub fn new(settings: &Settings, seed: u32, w: usize, h: usize, stage: Stage) -> Logon {
+		Logon::with_contrast(settings, seed, w, h, stage, None)
+	}
+
+	/// As `new`, in high contrast when `mono` is a colour: the sun mark or the rings in that colour on black, with no glow, stars or
+	/// name (SAV-D103).
+	pub fn with_contrast(settings: &Settings, seed: u32, w: usize, h: usize, stage: Stage, mono: Option<u32>) -> Logon {
 		let (w, h) = (w.max(1), h.max(1));
 		let mut phase = [0.0f32; 8];
 		for (i, p) in phase.iter_mut().enumerate() {
@@ -135,7 +143,7 @@ impl Logon {
 		let calm = settings.get(Key::Calm) == 1;
 		let speed = f64::from(settings.get(Key::Speed)) / 100.0;
 		let pace = if calm && speed > SLOWEST { SLOWEST / speed } else { 1.0 };
-		let name = if settings.get(Key::NameLine) == 1 {
+		let name = if settings.get(Key::NameLine) == 1 && mono.is_none() {
 			Some(Mask::wordmark(2.3 * s, 0.8 * s))
 		} else {
 			None
@@ -146,13 +154,14 @@ impl Logon {
 				h,
 				stage,
 				style: settings.get(Key::Style),
-				glow: settings.get(Key::Show) == 1,
-				stars: settings.get(Key::Stars) == 1,
+				glow: settings.get(Key::Show) == 1 && mono.is_none(),
+				stars: settings.get(Key::Stars) == 1 && mono.is_none(),
+				mono,
 				calm,
 				pace,
 				seed,
 				phase,
-				mark: Mark::new(s),
+				mark: Mark::new(s, mono),
 				name_room: name.as_ref().map_or(0.0, |m| 0.5 * s + m.h as f32),
 				name,
 			},
@@ -431,6 +440,7 @@ impl Scene for Logon {
 			grid,
 			writes: 0,
 			over: core::mem::take(over),
+			mono: look.mono,
 		};
 		look.stars_at(t, &mut painter.over);
 		if look.style == 1 {
@@ -788,6 +798,36 @@ mod tests {
 		let gold = |f: &Frame| f.px.iter().filter(|&&c| c == BOOT[13]).count();
 		let (g0, g1) = (gold(run.at(0.0)), gold(run.at(20.0)));
 		assert_eq!(g0, g1, "the sun neither rises nor sets in calm motion");
+	}
+
+	#[test]
+	fn high_contrast_draws_one_colour_on_black_with_no_glow() {
+		let mut all = settings(0);
+		all.set(Key::Stars, 1);
+		all.set(Key::NameLine, 1);
+		for style in 0..2 {
+			all.set(Key::Style, style);
+			let mut scene = Logon::with_contrast(&all, 3, 320, 200, Stage::Full, Some(0xFFFF00));
+			let mut frame = Frame::new(320, 200);
+			let pal = Palette::new(PaletteId::Dusk, false);
+			for t in [0.0, 12.0, 40.0] {
+				let cx = Ctx {
+					t,
+					dt: 0.1,
+					detail: Detail::Low,
+					pal: &pal,
+					frame_no: 0,
+					bands: &SERIAL,
+				};
+				scene.render(&cx, &mut frame);
+				// Every pixel is black, the colour, or a mix of the two along an edge.
+				assert!(
+					frame.px.iter().all(|&c| c & 0x0000FF == 0 && (c >> 16) == ((c >> 8) & 0xFF)),
+					"style {style} at {t}"
+				);
+				assert!(frame.px.contains(&0xFFFF00), "style {style} at {t}: the colour is drawn");
+			}
+		}
 	}
 
 	#[test]

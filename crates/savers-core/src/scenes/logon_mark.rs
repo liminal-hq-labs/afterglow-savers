@@ -27,11 +27,24 @@ pub struct Painter<'a> {
 	/// Cream pixels that sit on whatever a fill draws under them, as (row, column, strength out of 256), sorted. A fill writes the
 	/// final colour of these in one go, so a star that has not changed is not written twice and is not reported as changed.
 	pub over: Vec<(usize, i32, u32)>,
+	/// In high contrast, the one colour everything but the sky is drawn in (the sky is black).
+	pub mono: Option<u32>,
 }
 
 impl Painter<'_> {
+	/// The colour to draw `c` in.
+	#[inline]
+	fn tone(&self, c: u32) -> u32 {
+		match self.mono {
+			Some(_) if c == BOOT[0] => 0,
+			Some(m) => m,
+			None => c,
+		}
+	}
+
 	/// Fills `x0..x1` of row `y` (clipped to the frame) with one colour, and the cream pixels in `over` on top of it.
 	pub fn fill(&mut self, y: usize, x0: i32, x1: i32, c: u32) {
+		let c = self.tone(c);
 		if self.over.is_empty() {
 			return self.fill_plain(y, x0, x1, c);
 		}
@@ -96,7 +109,7 @@ impl Painter<'_> {
 			return;
 		}
 		let under = self.out.px[y as usize * self.out.w + x as usize];
-		self.set(x, y, mix(under, c, a));
+		self.set(x, y, mix(under, self.tone(c), a));
 	}
 
 	/// Mixes a colour over `x0..x1` of row `y` by `a` (0 to 256).
@@ -147,8 +160,8 @@ pub struct Mark {
 }
 
 impl Mark {
-	/// The mark with an outer ring of radius `s` pixels (at least 3).
-	pub fn new(s: f32) -> Mark {
+	/// The mark with an outer ring of radius `s` pixels (at least 3), in the boot colours, or all in one colour in high contrast.
+	pub fn new(s: f32, mono: Option<u32>) -> Mark {
 		let s = s.max(3.0);
 		let th = (s * 0.05).max(1.0);
 		let w = (2.5 * s) as usize + 3;
@@ -169,6 +182,7 @@ impl Mark {
 					if a <= 0.0 {
 						return;
 					}
+					let c = mono.unwrap_or(c);
 					let rgb = [(c >> 16 & 0xFF) as f32, (c >> 8 & 0xFF) as f32, (c & 0xFF) as f32];
 					for k in 0..3 {
 						acc[k] = acc[k] * (1.0 - a) + rgb[k] * a;
@@ -394,6 +408,7 @@ mod tests {
 			grid: &mut grid,
 			writes: 0,
 			over: Vec::new(),
+			mono: None,
 		};
 		f(&mut p);
 		let writes = p.writes;
@@ -409,6 +424,7 @@ mod tests {
 			grid: &mut grid,
 			writes: 0,
 			over: Vec::new(),
+			mono: None,
 		};
 		p.fill(5, 0, 64, 0);
 		assert_eq!(p.grid.area(), 0, "the frame was already black");
@@ -428,7 +444,7 @@ mod tests {
 	#[test]
 	fn the_mark_is_gold_cream_and_violet_over_a_dark_sky() {
 		let s = 60.0;
-		let mark = Mark::new(s);
+		let mark = Mark::new(s, None);
 		let (frame, _, _) = paint(200, 150, |p| {
 			p.fill(0, 0, 0, 0);
 			for y in 0..150 {
@@ -483,7 +499,7 @@ mod tests {
 			(100, 60, -50, 900, 40.0),
 			(100, 60, 99, 59, 40.0),
 		] {
-			let mark = Mark::new(s);
+			let mark = Mark::new(s, None);
 			paint(w, h, |p| {
 				mark.draw(
 					p,
