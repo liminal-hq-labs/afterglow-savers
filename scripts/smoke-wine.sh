@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ ${#sizes[@]} -gt 0 ] || sizes=(1024x768)
-[ ${#savers[@]} -gt 0 ] || savers=(agmaze agcrack agtwilit agink agcollct agquill)
+[ ${#savers[@]} -gt 0 ] || savers=(agmaze agcrack agtwilit agink agcollct agquill aglogon)
 [ ${#arches[@]} -gt 0 ] || arches=(i586 x86_64)
 
 for tool in wine Xvfb xdotool import magick; do
@@ -152,13 +152,16 @@ key_of() {
 	agink) echo Ink ;;
 	agcollct) echo Collection ;;
 	agquill) echo Ghostwriter ;;
+	aglogon) echo Logon ;;
 	esac
 }
 
 wine_path() { echo "Z:${1//\//\\}"; }
 
 registry_value() { local try out; for try in 1 2 3 4 5; do out="$(registry_value_once "$@")"; [ -z "$out" ] || { echo "$out"; return 0; }; sleep 1; done; return 0; }
-registry_value_once() { wine reg query "HKCU\\Software\\Liminal HQ\\Afterglow Screensavers\\$1" /v "$2" 2>/dev/null | tr -d '\r' | awk -v v="$2" '$1 == v {print $3}'; }
+# The logon saver's settings are the machine's, in the logon desktop's profile (SAV-D101); every other saver's are the user's.
+registry_root() { if [ "$1" = Logon ]; then echo "HKU\\.DEFAULT"; else echo 'HKCU'; fi; }
+registry_value_once() { wine reg query "$(registry_root "$1")\\Software\\Liminal HQ\\Afterglow Screensavers\\$1" /v "$2" 2>/dev/null | tr -d '\r' | awk -v v="$2" '$1 == v {print $3}'; }
 
 # Statistics of a region of a screendump: crop_stat FILE WxH+X+Y FORMAT.
 crop_stat() { magick "$1" -crop "$2" +repage -format "$3" info:; }
@@ -321,7 +324,15 @@ for size in "${sizes[@]}"; do
 			echo "ok $upper /s $arch $size: painted (mean $mean), ended on a key"
 
 			# /c: the dialog opens, OK writes every value, and a value set beforehand survives the round trip.
-			wine reg add "HKCU\\Software\\Liminal HQ\\Afterglow Screensavers\\$(key_of "$name")" /v Speed /t REG_DWORD /d 150 /f >/dev/null 2>&1 || true
+			speed_set=150
+			speed_read=0x96
+			if [ "$name" = aglogon ]; then
+				# Its speed is one of three steps, and its settings are in the logon desktop's profile; Style 1 must survive the dialog too.
+				speed_set=160
+				speed_read=0xa0
+				wine reg add "HKU\\.DEFAULT\\Software\\Liminal HQ\\Afterglow Screensavers\\Logon" /v Style /t REG_DWORD /d 1 /f >/dev/null 2>&1 || true
+			fi
+			wine reg add "$(registry_root "$(key_of "$name")")\\Software\\Liminal HQ\\Afterglow Screensavers\\$(key_of "$name")" /v Speed /t REG_DWORD /d "$speed_set" /f >/dev/null 2>&1 || true
 			wine "$scr" /c >/dev/null 2>&1 &
 			pid=$!
 			wait_window "Settings" >/dev/null || fail "$upper /c ($arch, $size) opened no dialog"
@@ -330,7 +341,18 @@ for size in "${sizes[@]}"; do
 			xdo key Return
 			wait_gone "$pid" 10 || fail "$upper /c ($arch, $size) did not close on OK"
 			speed="$(registry_value "$(key_of "$name")" Speed || true)"
-			[ "$speed" = "0x96" ] || fail "$upper /c ($arch, $size) lost Speed 150: read '$speed'"
+			[ "$speed" = "$speed_read" ] || fail "$upper /c ($arch, $size) lost Speed $speed_set: read '$speed'"
+			if [ "$name" = aglogon ]; then
+				# The logon saver has no palette and its own dialog with a live pane; its own defaults (a frame cap of 10) are what OK writes,
+				# in `HKEY_USERS\.DEFAULT` and nowhere else, and the Style set beforehand is kept.
+				[ "$(registry_value Logon MaxFps || true)" = "0xa" ] || fail "$upper /c ($arch, $size) wrote MaxFps '$(registry_value Logon MaxFps || true)', not 10"
+				[ "$(registry_value Logon Style || true)" = "0x1" ] || fail "$upper /c ($arch, $size) lost Style 1: read '$(registry_value Logon Style || true)'"
+				[ -z "$(registry_value Logon Palette || true)" ] || fail "$upper /c ($arch, $size) wrote a Palette"
+				hkcu_logon="$(wine reg query "HKCU\\Software\\Liminal HQ\\Afterglow Screensavers\\Logon" 2>&1 || true)"
+				[[ "$hkcu_logon" == *"Unable to find"* ]] || fail "$upper /c ($arch, $size) wrote under HKEY_CURRENT_USER: $hkcu_logon"
+				echo "ok $upper /c $arch $size: the dialog opened, OK wrote HKEY_USERS\\.DEFAULT, kept Speed 160 and Style 1, wrote MaxFps 10 and no Palette"
+				continue
+			fi
 			[ -n "$(registry_value "$(key_of "$name")" Palette || true)" ] || fail "$upper /c ($arch, $size) wrote no Palette"
 			echo "ok $upper /c $arch $size: dialog opened, OK wrote the registry and kept Speed 150"
 			sleep 2
@@ -342,7 +364,7 @@ for size in "${sizes[@]}"; do
 		done
 
 		# /p: a small parent window with the saver drawing inside it, which the saver leaves when the parent goes.
-		for name in agink agtwilit; do
+		for name in agink agtwilit aglogon; do
 			[[ " ${savers[*]} " == *" $name "* ]] || continue
 			upper="$(tr '[:lower:]' '[:upper:]' <<<"$name")"
 			wine "$(wine_path "$dir/previewhost.exe")" "$(wine_path "$dir/$upper.SCR")" >/dev/null 2>&1 &

@@ -108,6 +108,10 @@ pub(crate) fn collect(dialog: Handle, settings: &mut Settings) {
 	let kind = settings.kind;
 	for (index, field) in fields(kind).enumerate() {
 		let id = field_id(index);
+		// A setting the dialog does not show (the logon saver's seed) keeps the value it has.
+		if item(dialog, id).is_null() {
+			continue;
+		}
 		let value = match field.control {
 			Control::Choice(options) => {
 				let swatch = if field.key == Key::Palette {

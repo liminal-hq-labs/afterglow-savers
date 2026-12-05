@@ -1,0 +1,12 @@
+detail 0 t 2: 2c2140f1bcc1197c
+detail 0 t 15: 0951874ceeabcb15
+detail 0 t 40: 0e6c7132d03dc279
+detail 1 t 2: 2c2140f1bcc1197c
+detail 1 t 15: 0951874ceeabcb15
+detail 1 t 40: 0e6c7132d03dc279
+detail 2 t 2: 2c2140f1bcc1197c
+detail 2 t 15: 0951874ceeabcb15
+detail 2 t 40: 0e6c7132d03dc279
+detail 3 t 2: 2c2140f1bcc1197c
+detail 3 t 15: 0951874ceeabcb15
+detail 3 t 40: 0e6c7132d03dc279

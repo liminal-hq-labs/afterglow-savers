@@ -24,6 +24,7 @@ const SCENES: &[SaverKind] = &[
 	SaverKind::Maze,
 	SaverKind::Collection,
 	SaverKind::Ghostwriter,
+	SaverKind::Logon,
 ];
 
 fn saver(kind: SaverKind, detail: u32, w: usize, h: usize) -> Saver {
@@ -254,6 +255,11 @@ fn scores_are_reproducible_and_gentle() {
 fn every_saver_has_a_gentle_score() {
 	use savers_core::audio::{Engine, score_for};
 	for kind in SaverKind::ALL {
+		if kind == SaverKind::Logon {
+			// The logon saver is silent (SAV-D86).
+			assert!(score_for(kind, &Settings::defaults(kind), 5, 22_050).is_none());
+			continue;
+		}
 		let render = || {
 			let mut s = Settings::defaults(kind);
 			s.set(Key::Duration, 30);

@@ -267,6 +267,8 @@ pub fn score_for(
 		SaverKind::Cracktro => Some(Box::new(cracktro::CracktroScore::new(settings, seed, rate))),
 		SaverKind::Ghostwriter => Some(Box::new(ghostwriter::GhostwriterScore::new(settings, seed, rate))),
 		SaverKind::Collection => Some(Box::new(collection::CollectionScore::new(settings, seed, rate))),
+		// The logon saver is silent (SAV-D86).
+		SaverKind::Logon => None,
 	}
 }
 

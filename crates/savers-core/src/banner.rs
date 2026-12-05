@@ -64,6 +64,8 @@ pub fn shot(kind: SaverKind, in_collection: bool) -> Shot {
 		(SaverKind::Maze, true) => (6.0, 1.0, 1.3, 0.44, 0.5, 2, 1),
 		// The page writing itself, on the right, with the desk under the title.
 		(SaverKind::Ghostwriter, _) => (14.0, 1.6, 3.0, 0.5, 0.3, 2, 1),
+		// The stepped arcs over the horizon, with the name line under the title's band.
+		(SaverKind::Logon, _) => (30.0, 1.0, 2.4, 0.4, 0.5, 1, 1),
 		(SaverKind::Collection, _) => (0.0, 1.0, 1.0, 0.5, 0.5, 1, 1),
 	};
 	Shot {

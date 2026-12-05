@@ -313,8 +313,18 @@ def quill(p):
 	p.line("M%s %s L%s %s" % tuple(number(v) for v in (*shoulder, *rotate([(24, 12)], 40, 24, 26)[0])), ORANGE[300], 3.2, GOLD)
 
 
+def logon(p):
+	"""Three stepped arcs rising from a pale-gold horizon line over a dark sheet: the boot logo's sky after the sun has set."""
+	cx, cy = 24, 31
+	for radius, mat in ((18, VIOLET_DARK), (13, VIOLET_DEEP), (8, VIOLET)):
+		p.face("M%s %s A%s %s 0 0 1 %s %s Z" % (number(cx - radius), number(cy), number(radius), number(radius), number(cx + radius), number(cy)), mat, edge=False)
+	p.fill("M5 %s H43 V48 H5 Z" % number(cy), TILE)
+	p.fill("M9 %s H39 V%s H9 Z" % (number(cy + 3), number(cy + 5)), SKY1)
+	p.fill("M8 %s H40 V%s H8 Z" % (number(cy - 0.5), number(cy + 1)), PALE)
+
+
 ICONS = {"maze": (maze, True), "cracktro": (cracktro, True), "twilight": (twilight, True), "ink": (ink, True),
-	"collection": (collection_tiles, True), "quill": (quill, False)}
+	"collection": (collection_tiles, True), "quill": (quill, False), "logon": (logon, True)}
 
 
 def master(name):
@@ -458,6 +468,19 @@ def frame_collection():
 	return f
 
 
+def frame_logon():
+	f = Frame()
+	for radius, colour in ((6.4, PURPLE[600]), (4.4, PURPLE[500]), (2.4, PURPLE[300])):
+		for row in range(9):
+			for column in range(14):
+				if (column + 0.5 - 7) ** 2 + (row + 0.5 - 9) ** 2 <= radius ** 2:
+					f.rect(column, row, 1, 1, colour)
+	f.rect(0, 9, 14, 3, TILE)
+	f.rect(1, 10, 12, 1, SKY1)
+	f.rect(1, 9, 12, 1, PALE)
+	return f
+
+
 def frame_quill():
 	f = Frame()
 	f.rect(2, 1, 10, 12, retune(NAVY_LIT))
@@ -476,7 +499,7 @@ def frame_quill():
 
 
 FRAMES = {"maze": frame_maze, "cracktro": frame_cracktro, "twilight": frame_twilight, "ink": frame_ink,
-	"collection": frame_collection, "quill": frame_quill}
+	"collection": frame_collection, "quill": frame_quill, "logon": frame_logon}
 
 
 def frame_document(name):

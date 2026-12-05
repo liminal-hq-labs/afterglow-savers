@@ -8,7 +8,7 @@
 
 use alloc::string::String;
 
-/// The six savers.
+/// The seven savers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaverKind {
 	Maze,
@@ -17,16 +17,18 @@ pub enum SaverKind {
 	Ink,
 	Collection,
 	Ghostwriter,
+	Logon,
 }
 
 impl SaverKind {
-	pub const ALL: [SaverKind; 6] = [
+	pub const ALL: [SaverKind; 7] = [
 		SaverKind::Maze,
 		SaverKind::Cracktro,
 		SaverKind::Twilight,
 		SaverKind::Ink,
 		SaverKind::Collection,
 		SaverKind::Ghostwriter,
+		SaverKind::Logon,
 	];
 
 	/// The subkey under `HKCU\Software\Liminal HQ\Afterglow Screensavers`.
@@ -38,6 +40,7 @@ impl SaverKind {
 			SaverKind::Ink => "Ink",
 			SaverKind::Collection => "Collection",
 			SaverKind::Ghostwriter => "Ghostwriter",
+			SaverKind::Logon => "Logon",
 		}
 	}
 
@@ -50,6 +53,7 @@ impl SaverKind {
 			SaverKind::Ink => "Afterglow Ink",
 			SaverKind::Collection => "Afterglow Collection",
 			SaverKind::Ghostwriter => "Quill Ghostwriter",
+			SaverKind::Logon => "Afterglow Logon",
 		}
 	}
 
@@ -61,6 +65,7 @@ impl SaverKind {
 			SaverKind::Ink => "AGINK.SCR",
 			SaverKind::Collection => "AGCOLLCT.SCR",
 			SaverKind::Ghostwriter => "AGQUILL.SCR",
+			SaverKind::Logon => "AGLOGON.SCR",
 		}
 	}
 
@@ -112,9 +117,19 @@ pub enum Key {
 	Volume,
 	/// The Cracktro's scrolling words: 0 hides them (the default), 1 shows them (SAV-D60).
 	Scroller,
+	/// The logon saver's "Afterglow / FOR REACTOS" name line (SAV-D87, SAV-D88).
+	NameLine,
+	/// The logon saver's style: 0 the sun mark wandering, 1 halo ripples (SAV-D94).
+	Style,
+	/// The logon saver's glow: 0 the sun alone, 1 with its stepped glow (SAV-D94).
+	Show,
+	/// The logon saver's stars: 0 off, 1 on (SAV-D96).
+	Stars,
+	/// The logon saver's calm motion: 0 off, 1 slower and without the shimmer (SAV-D97).
+	Calm,
 }
 
-pub const KEY_COUNT: usize = Key::Scroller as usize + 1;
+pub const KEY_COUNT: usize = Key::Calm as usize + 1;
 
 /// How the dialog shows a field.
 #[derive(Clone, Copy, Debug)]
@@ -167,6 +182,12 @@ const PALETTES_QUILL: &[(&str, u32)] = &[
 	("Graphite", 4),
 ];
 const FPS: &[(&str, u32)] = &[("15", 15), ("20", 20), ("30", 30), ("45", 45), ("60", 60)];
+/// The logon saver's frame caps are 5, 10 and 15 (SAV-D95); 10 is the default and calm motion runs at 5.
+const FPS_LOGON: &[(&str, u32)] = &[("5", 5), ("10", 10), ("15", 15)];
+/// The logon saver's speed steps (SAV-D95).
+const SPEEDS_LOGON: &[(&str, u32)] = &[("Slow", 60), ("Normal", 100), ("Lively", 160)];
+const STYLES: &[(&str, u32)] = &[("Sun mark wander", 0), ("Halo ripples", 1)];
+const SHOWS: &[(&str, u32)] = &[("Sun mark only", 0), ("Sun mark and glow", 1)];
 const FLOORS: &[(&str, u32)] = &[("Polished stone", 0), ("Still water", 1), ("Inlaid tiles", 2)];
 const MOONS: &[(&str, u32)] = &[("None", 0), ("One", 1), ("Two", 2)];
 
@@ -255,6 +276,13 @@ const COLLECTION: &[Field] = &[
 	),
 	f(Key::Shuffle, "Shuffle", "Shuffle the order", 0, 1, 0, Control::Check),
 ];
+const LOGON: &[Field] = &[
+	f(Key::Style, "Style", "Style", 0, 1, 0, Control::Choice(STYLES)),
+	f(Key::Show, "Show", "Show", 0, 1, 1, Control::Choice(SHOWS)),
+	f(Key::Stars, "Stars", "Stars in the sky", 0, 1, 0, Control::Check),
+	f(Key::NameLine, "NameLine", "Show the name", 0, 1, 0, Control::Check),
+	f(Key::Calm, "Calm", "Calm motion", 0, 1, 0, Control::Check),
+];
 const GHOSTWRITER: &[Field] = &[f(
 	Key::Acts,
 	"Acts",
@@ -274,20 +302,53 @@ pub fn scene_fields(kind: SaverKind) -> &'static [Field] {
 		SaverKind::Ink => INK,
 		SaverKind::Collection => COLLECTION,
 		SaverKind::Ghostwriter => GHOSTWRITER,
+		SaverKind::Logon => LOGON,
 	}
 }
 
-/// The common fields, as the saver shows them (Ghostwriter's palette list starts with Quill's own).
+/// The common fields, as the saver shows them: Ghostwriter's palette list starts with Quill's own, and the logon saver keeps only
+/// the speed, the frame cap and the seed (SAV-D85, SAV-D95); it has no palette, light mode, sound or finishing chain.
 pub fn common_fields(kind: SaverKind) -> impl Iterator<Item = Field> {
-	COMMON.iter().map(move |field| {
-		let mut field = *field;
-		if kind == SaverKind::Ghostwriter && field.key == Key::Palette {
-			field.max = 5;
-			field.default = 5;
-			field.control = Control::Choice(PALETTES_QUILL);
-		}
-		field
-	})
+	COMMON
+		.iter()
+		.filter(move |field| kind != SaverKind::Logon || matches!(field.key, Key::Speed | Key::MaxFps | Key::Seed))
+		.map(move |field| {
+			let mut field = *field;
+			if kind == SaverKind::Ghostwriter && field.key == Key::Palette {
+				field.max = 5;
+				field.default = 5;
+				field.control = Control::Choice(PALETTES_QUILL);
+			}
+			if kind == SaverKind::Logon {
+				field.default = logon_default(field.key, field.default);
+				match field.key {
+					Key::MaxFps => {
+						field.min = 5;
+						field.max = 15;
+						field.control = Control::Choice(FPS_LOGON);
+					}
+					Key::Speed => {
+						field.min = 60;
+						field.max = 160;
+						field.control = Control::Choice(SPEEDS_LOGON);
+					}
+					_ => {}
+				}
+			}
+			field
+		})
+}
+
+/// The common values' defaults for the logon saver: cheap, silent, and without the finishing chain (SPEC section 12). The values it
+/// does not show still hold these, so the preview tool's finishing chain stays off for it.
+fn logon_default(key: Key, common: u32) -> u32 {
+	match key {
+		Key::Sound | Key::Bloom | Key::Streaks | Key::Vignette | Key::Grain => 0,
+		Key::RenderScale => 100,
+		Key::Detail => 0,
+		Key::MaxFps => 10,
+		_ => common,
+	}
 }
 
 /// Every field of a saver: the common ones, then its own.
@@ -333,8 +394,14 @@ impl Settings {
 			.chain(CRACKTRO)
 			.chain(COLLECTION)
 			.chain(GHOSTWRITER)
+			.chain(LOGON)
 		{
 			values[field.key as usize] = field.default;
+		}
+		if kind == SaverKind::Logon {
+			for field in COMMON {
+				values[field.key as usize] = logon_default(field.key, field.default);
+			}
 		}
 		let mut s = Settings {
 			kind,
@@ -525,6 +592,79 @@ mod tests {
 		let mut ink = Map::default();
 		Settings::defaults(SaverKind::Ink).save(&mut ink);
 		assert!(!ink.dwords.contains_key("Scroller"));
+	}
+
+	#[test]
+	fn the_logon_saver_has_its_own_defaults_and_no_palette() {
+		let s = Settings::defaults(SaverKind::Logon);
+		for (key, want) in [
+			(Key::MaxFps, 10),
+			(Key::RenderScale, 100),
+			(Key::Detail, 0),
+			(Key::Sound, 0),
+			(Key::Bloom, 0),
+			(Key::Streaks, 0),
+			(Key::Grain, 0),
+			(Key::Vignette, 0),
+			(Key::Fades, 1),
+			(Key::Speed, 100),
+			(Key::Style, 0),
+			(Key::Show, 1),
+			(Key::Stars, 0),
+			(Key::NameLine, 0),
+			(Key::Calm, 0),
+		] {
+			assert_eq!(s.get(key), want, "{key:?}");
+		}
+		// Every other saver keeps the common defaults.
+		for kind in SaverKind::ALL.into_iter().filter(|&k| k != SaverKind::Logon) {
+			let s = Settings::defaults(kind);
+			assert_eq!(
+				(s.get(Key::MaxFps), s.get(Key::RenderScale), s.get(Key::Sound)),
+				(30, 50, 1),
+				"{kind:?}"
+			);
+		}
+		// Palette and light mode are not its settings: not shown, not stored, and a stored one is ignored.
+		assert!(fields(SaverKind::Logon).all(|f| !matches!(f.key, Key::Palette | Key::Light)));
+		let mut m = Map::default();
+		m.set_dword("Palette", 3);
+		m.set_dword("MaxFps", 10);
+		m.set_dword("NameLine", 7);
+		m.set_dword("Speed", 160);
+		m.set_dword("Style", 1);
+		let loaded = Settings::load(SaverKind::Logon, &m);
+		assert_eq!(loaded.get(Key::Palette), 0);
+		assert_eq!(loaded.get(Key::MaxFps), 10);
+		assert_eq!(loaded.get(Key::NameLine), 0);
+		assert_eq!(loaded.get(Key::Speed), 160);
+		assert_eq!(loaded.get(Key::Style), 1);
+		let mut out = Map::default();
+		loaded.save(&mut out);
+		assert!(!out.dwords.contains_key("Palette") && out.dwords.contains_key("NameLine"));
+		assert_eq!(SaverKind::from_name("logon"), Some(SaverKind::Logon));
+	}
+
+	#[test]
+	fn the_logon_saver_offers_its_own_choices_and_nothing_else() {
+		let names: alloc::vec::Vec<_> = fields(SaverKind::Logon).map(|f| f.name).collect();
+		assert_eq!(
+			names,
+			["Speed", "MaxFps", "Seed", "Style", "Show", "Stars", "NameLine", "Calm"]
+		);
+		let choices = |key: Key| match fields(SaverKind::Logon).find(|f| f.key == key).map(|f| f.control) {
+			Some(Control::Choice(options)) => options.iter().map(|&(_, v)| v).collect::<alloc::vec::Vec<_>>(),
+			_ => alloc::vec::Vec::new(),
+		};
+		assert_eq!(choices(Key::Speed), [60, 100, 160]);
+		assert_eq!(choices(Key::MaxFps), [5, 10, 15]);
+		assert_eq!(choices(Key::Style), [0, 1]);
+		// A stored value outside the steps reads as the default.
+		let mut m = Map::default();
+		m.set_dword("Speed", 130);
+		m.set_dword("MaxFps", 30);
+		let loaded = Settings::load(SaverKind::Logon, &m);
+		assert_eq!((loaded.get(Key::Speed), loaded.get(Key::MaxFps)), (100, 10));
 	}
 
 	#[test]

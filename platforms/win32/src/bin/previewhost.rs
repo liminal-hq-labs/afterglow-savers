@@ -2,6 +2,8 @@
 // window and checks the saver notices and exits. Not a shipped file; `scripts/smoke-wine.sh` runs it. Usage: previewhost <saver.scr>
 //
 // Exit code 0: the saver ran for the whole wait and ended by itself after its parent went. 2: it was gone early. 3: it did not end.
+// 5: for AGLOGON.SCR, whose window must fill its parent's client area at any size (SAV-D103): the window it made did not, at the start
+// or after the parent was resized.
 //
 // (c) Copyright 2026 Liminal HQ, Scott Morris
 // SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -85,6 +87,9 @@ unsafe extern "system" {
 		param: *mut c_void,
 	) -> Handle;
 	fn DestroyWindow(window: Handle) -> i32;
+	fn FindWindowExA(parent: Handle, after: Handle, class_name: *const u8, title: *const u8) -> Handle;
+	fn GetClientRect(window: Handle, rect: *mut [i32; 4]) -> i32;
+	fn MoveWindow(window: Handle, x: i32, y: i32, width: i32, height: i32, repaint: i32) -> i32;
 	fn PeekMessageA(msg: *mut Message, window: Handle, min: u32, max: u32, remove: u32) -> i32;
 	fn TranslateMessage(msg: *const Message) -> i32;
 	fn DispatchMessageA(msg: *const Message) -> isize;
@@ -106,6 +111,26 @@ fn argument(line: &[u8]) -> Vec<u8> {
 	}
 	let rest = &line[i.min(line.len())..];
 	rest.iter().copied().skip_while(|&b| b == b' ').collect()
+}
+
+/// Whether the saver's own window fills its parent's client area.
+fn child_fills(parent: Handle) -> bool {
+	// SAFETY: plain queries on windows this program made or found.
+	unsafe {
+		let child = FindWindowExA(
+			parent,
+			core::ptr::null_mut(),
+			c"WindowsScreenSaverClass".as_ptr().cast(),
+			core::ptr::null(),
+		);
+		if child.is_null() {
+			return false;
+		}
+		let (mut a, mut b) = ([0i32; 4], [0i32; 4]);
+		GetClientRect(parent, &mut a);
+		GetClientRect(child, &mut b);
+		a == b && a[2] > 0 && a[3] > 0
+	}
 }
 
 fn pump_for(milliseconds: u32) {
@@ -172,7 +197,20 @@ pub extern "C" fn start() -> ! {
 		{
 			ExitProcess(4);
 		}
-		pump_for(6000);
+		let logon = path.windows(7).any(|w| w.eq_ignore_ascii_case(b"AGLOGON"));
+		pump_for(if logon { 2500 } else { 6000 });
+		if logon {
+			if !child_fills(parent) {
+				ExitProcess(5);
+			}
+			// A different size, as Display Properties may make it after the saver started: the window follows and fills it.
+			MoveWindow(parent, 100, 100, 220, 180, 1);
+			pump_for(2500);
+			if !child_fills(parent) {
+				ExitProcess(5);
+			}
+			pump_for(1000);
+		}
 		let mut state = WaitForSingleObject(info.process, 0);
 		if state == 0 {
 			// Gone before its parent: it crashed or refused the window.

@@ -17,6 +17,7 @@ pub mod bands;
 pub mod banner;
 pub mod bench;
 pub mod colour;
+pub mod dirty;
 pub mod font;
 pub mod frame;
 pub mod math;

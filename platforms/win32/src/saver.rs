@@ -25,7 +25,7 @@ pub type MakeScene = fn(&Settings, u32, usize, usize) -> Box<dyn Scene>;
 /// Makes a saver's score for a seed and a sample rate; each program names its own, so only that saver's score is linked.
 pub type MakeScore = fn(&Settings, u32, u32) -> Option<Box<dyn Score>>;
 
-const CLASS_NAME: &[u8] = b"WindowsScreenSaverClass\0";
+pub(crate) const CLASS_NAME: &[u8] = b"WindowsScreenSaverClass\0";
 /// How far the mouse may drift from where the first move found it before the saver ends.
 const MOUSE_THRESHOLD: i32 = 10;
 /// The preview's frame cap and the size it falls back to when its parent has no size yet.
@@ -36,12 +36,14 @@ const PREVIEW_FALLBACK: (i32, i32) = (152, 112);
 const THREADS_FROM_PIXELS: i64 = 1_000_000;
 
 /// What the window procedure needs; the frame loop owns the rest.
-struct Shared {
-	preview: bool,
-	first_move: Cell<Option<(i32, i32)>>,
+pub(crate) struct Shared {
+	pub(crate) preview: bool,
+	pub(crate) first_move: Cell<Option<(i32, i32)>>,
 	/// Whether the window has been active yet: losing activation ends the saver, but a window that was never active (the system sends
 	/// a deactivation while it is still being shown, when another window is leaving) has not lost anything.
-	was_active: Cell<bool>,
+	pub(crate) was_active: Cell<bool>,
+	/// Set when the window was painted over, so that a saver that copies only what changed copies everything again.
+	pub(crate) repaint: Cell<bool>,
 }
 
 fn close(window: Handle) {
@@ -49,7 +51,7 @@ fn close(window: Handle) {
 	unsafe { sys::PostMessageA(window, sys::WM_CLOSE, 0, 0) };
 }
 
-unsafe extern "system" fn window_proc(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize {
+pub(crate) unsafe extern "system" fn window_proc(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize {
 	// SAFETY: the user data is the `Shared` that `run_window` keeps alive until the window is gone.
 	unsafe {
 		if message == sys::WM_CREATE {
@@ -73,6 +75,7 @@ unsafe extern "system" fn window_proc(window: Handle, message: u32, wparam: usiz
 			}
 			sys::WM_ERASEBKGND => return 1,
 			sys::WM_PAINT => {
+				shared.repaint.set(true);
 				let mut paint: sys::PaintStruct = core::mem::zeroed();
 				sys::BeginPaint(window, &mut paint);
 				sys::EndPaint(window, &paint);
@@ -197,7 +200,7 @@ fn blit(window: Handle, frame: &Frame) {
 	}
 }
 
-fn register_class(instance: Handle) {
+pub(crate) fn register_class(instance: Handle) {
 	let class = sys::WndClassA {
 		style: 0,
 		window_proc: Some(window_proc),
@@ -232,7 +235,7 @@ pub(crate) fn seed_for(settings: &Settings) -> u32 {
 }
 
 /// Where the full-screen window goes: the virtual screen, or the primary one where the system has no such metrics.
-fn screen_rect() -> (i32, i32, i32, i32) {
+pub(crate) fn screen_rect() -> (i32, i32, i32, i32) {
 	// SAFETY: plain queries.
 	unsafe {
 		let (x, y) = (
@@ -305,6 +308,7 @@ fn run_window(kind: SaverKind, make: MakeScene, score: MakeScore, parent: Option
 		preview,
 		first_move: Cell::new(None),
 		was_active: Cell::new(false),
+		repaint: Cell::new(false),
 	};
 	// SAFETY: the class name and title end in NULs; `shared` outlives the window, which is gone before this function returns.
 	let window = unsafe {
@@ -398,18 +402,22 @@ fn run_window(kind: SaverKind, make: MakeScene, score: MakeScore, parent: Option
 	}
 }
 
-/// The program: reads the command line and runs the mode it names. Returns the exit code.
-pub fn run(kind: SaverKind, make: MakeScene, score: MakeScore) -> u32 {
+/// The command line, without its NUL.
+pub(crate) fn command_line() -> &'static [u8] {
 	// SAFETY: the command line is a NUL-terminated string the system keeps alive.
-	let line = unsafe {
+	unsafe {
 		let start = sys::GetCommandLineA();
 		let mut length = 0;
 		while *start.add(length) != 0 {
 			length += 1;
 		}
 		core::slice::from_raw_parts(start, length)
-	};
-	match cmdline::parse(line) {
+	}
+}
+
+/// The program: reads the command line and runs the mode it names. Returns the exit code.
+pub fn run(kind: SaverKind, make: MakeScene, score: MakeScore) -> u32 {
+	match cmdline::parse(command_line()) {
 		Mode::Full => run_window(kind, make, score, None),
 		Mode::Preview(handle) => {
 			let parent = handle as Handle;

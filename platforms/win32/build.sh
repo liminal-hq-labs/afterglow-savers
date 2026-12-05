@@ -43,14 +43,14 @@ build)
 	cargo build "${cargo_args[@]}"
 	mkdir -p "$out"
 	total=0
-	for name in agmaze agcrack agtwilit agink agcollct agquill; do
+	for name in agmaze agcrack agtwilit agink agcollct agquill aglogon; do
 		upper="$(tr '[:lower:]' '[:upper:]' <<<"$name")"
 		cp "${CARGO_TARGET_DIR:-$here/target}/$target/release/$name.exe" "$out/$upper.SCR"
 		size="$(stat -c %s "$out/$upper.SCR")"
-		[ "$name" = agquill ] || total=$((total + size))
+		[ "$name" = agquill ] || [ "$name" = aglogon ] || total=$((total + size))
 		echo "build: $out/$upper.SCR ($size bytes)"
 	done
-	echo "build: $arch total $total bytes (AGQUILL.SCR is outside the five-file budget)"
+	echo "build: $arch total $total bytes (AGQUILL.SCR and AGLOGON.SCR are outside the five-file budget)"
 	# The preview stand-in the Wine smoke test uses; it is not one of the five and is not checked against the budgets.
 	cp "${CARGO_TARGET_DIR:-$here/target}/$target/release/previewhost.exe" "$out/previewhost.exe"
 	# The worker pool's test program, run by the Wine smoke test (the Pentium build has no pool and answers 2).

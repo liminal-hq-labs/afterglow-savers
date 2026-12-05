@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that the source archive GitHub serves builds the same six .scr files as this working tree. Usage: check-archive-build.sh
+# Checks that the source archive GitHub serves builds the same seven .scr files as this working tree. Usage: check-archive-build.sh
 #
 # Makes `git archive` of HEAD into a fresh folder under ~/.cache/afterglow-savers, extracts it, builds there with scripts/build-scr.sh and
 # a target folder of its own, builds the working tree the same way, and compares the two SHA256SUMS. Uncommitted changes are not in the
@@ -30,5 +30,5 @@ if ! diff -u "$work/tree-out/SHA256SUMS" "$work/archive-out/SHA256SUMS" >"$work/
 	cat "$work/diff.txt" >&2
 	exit 1
 fi
-echo "ok   archive build: the six .scr files from a git archive match the working tree"
+echo "ok   archive build: the seven .scr files from a git archive match the working tree"
 cat "$work/archive-out/SHA256SUMS"

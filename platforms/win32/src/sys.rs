@@ -104,6 +104,7 @@ pub const VK_UP: usize = 0x26;
 pub const VK_RIGHT: usize = 0x27;
 pub const VK_DOWN: usize = 0x28;
 pub const BN_CLICKED: usize = 0;
+pub const CBN_SELCHANGE: usize = 1;
 pub const ODS_SELECTED: u32 = 0x0001;
 pub const ODS_FOCUS: u32 = 0x0010;
 pub const COLOR_BTNFACE: i32 = 15;
@@ -114,6 +115,8 @@ pub const TRANSPARENT: i32 = 1;
 pub const BITSPIXEL: i32 = 12;
 pub const PLANES: i32 = 14;
 pub const SPI_GETHIGHCONTRAST: u32 = 0x0042;
+/// Whether client-area animation is on (Vista and later; ReactOS 0.4.16 may not answer it).
+pub const SPI_GETCLIENTAREAANIMATION: u32 = 0x1042;
 pub const HCF_HIGHCONTRASTON: u32 = 1;
 pub const DT_LEFT: u32 = 0;
 pub const DT_BOTTOM: u32 = 8;
@@ -250,6 +253,7 @@ pub struct BitmapInfoHeader {
 
 // The registry.
 pub const HKEY_CURRENT_USER: usize = 0x8000_0001;
+pub const HKEY_USERS: usize = 0x8000_0003;
 pub const KEY_QUERY_VALUE: u32 = 0x0001;
 pub const KEY_SET_VALUE: u32 = 0x0002;
 pub const KEY_ALL_ACCESS: u32 = 0x000F_003F;
@@ -465,6 +469,7 @@ unsafe extern "system" {
 	pub fn SetFocus(window: Handle) -> Handle;
 	pub fn CallWindowProcA(previous: isize, window: Handle, message: u32, wparam: usize, lparam: isize) -> isize;
 	pub fn SystemParametersInfoA(action: u32, param: u32, data: *mut c_void, update: u32) -> i32;
+	pub fn MoveWindow(window: Handle, x: i32, y: i32, width: i32, height: i32, repaint: i32) -> i32;
 }
 
 #[cfg(target_arch = "x86")]
@@ -507,6 +512,27 @@ unsafe extern "system" {
 		operation: u32,
 	) -> i32;
 	pub fn SetStretchBltMode(dc: Handle, mode: i32) -> i32;
+	pub fn CreateCompatibleDC(dc: Handle) -> Handle;
+	pub fn DeleteDC(dc: Handle) -> i32;
+	pub fn CreateDIBSection(
+		dc: Handle,
+		info: *const BitmapInfoHeader,
+		usage: u32,
+		bits: *mut *mut c_void,
+		section: Handle,
+		offset: u32,
+	) -> Handle;
+	pub fn BitBlt(
+		dest: Handle,
+		x: i32,
+		y: i32,
+		width: i32,
+		height: i32,
+		source: Handle,
+		x_source: i32,
+		y_source: i32,
+		operation: u32,
+	) -> i32;
 	pub fn GetStockObject(object: i32) -> Handle;
 	pub fn CreateSolidBrush(colour: u32) -> Handle;
 	pub fn CreateFontIndirectA(font: *const LogFont) -> Handle;
