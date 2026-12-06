@@ -94,6 +94,12 @@ test = false
 bench = false
 
 [[bin]]
+name = "logontime"
+path = "src/bin/logontime.rs"
+test = false
+bench = false
+
+[[bin]]
 name = "previewhost"
 path = "src/bin/previewhost.rs"
 test = false

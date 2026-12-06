@@ -57,5 +57,7 @@ build)
 	cp "${CARGO_TARGET_DIR:-$here/target}/$target/release/bandcheck.exe" "$out/bandcheck.exe"
 	# The ReactOS guest check's frame-rate program (scripts/guest/), also not shipped.
 	cp "${CARGO_TARGET_DIR:-$here/target}/$target/release/fpscheck.exe" "$out/fpscheck.exe"
+	# The logon saver's frame timer for a guest (where a frame's time goes), also not shipped.
+	cp "${CARGO_TARGET_DIR:-$here/target}/$target/release/logontime.exe" "$out/logontime.exe"
 	;;
 esac

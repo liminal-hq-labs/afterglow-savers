@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! The painter writes a pixel only when it differs from what the frame already holds, and marks the tile it touched in a
-//! [`DirtyGrid`], so a scene that redraws everything each frame still tells the platform exactly which rectangles to copy (SAV-D98).
+//! [`DirtyRows`], so a scene that redraws everything each frame still tells the platform exactly which rectangles to copy (SAV-D98).
 //! The mark is the Start orb's: two stepped rings, a gold half sun, a cream horizon line and the sun's reflection. Its rings and line
 //! are made once into a sprite; the sun, its pale cap and the reflection are row spans.
 
@@ -14,14 +14,14 @@ use alloc::vec::Vec;
 use super::logon::BOOT;
 use super::logon_wordmark as word;
 use crate::colour::{add, mix, scale};
-use crate::dirty::DirtyGrid;
+use crate::dirty::{DirtyRows, RECT_COST};
 use crate::frame::Frame;
 use crate::math::{floor, sin, sqrt};
 
 /// Draws into a frame, remembering which tiles changed and how many pixels were visited.
 pub struct Painter<'a> {
 	pub out: &'a mut Frame,
-	pub grid: &'a mut DirtyGrid,
+	pub grid: &'a mut DirtyRows,
 	/// Pixels visited, counting a pixel once for each time it was drawn.
 	pub writes: usize,
 	/// Cream pixels that sit on whatever a fill draws under them, as (row, column, strength out of 256), sorted. A fill writes the
@@ -29,6 +29,8 @@ pub struct Painter<'a> {
 	pub over: Vec<(usize, i32, u32)>,
 	/// In high contrast, the one colour everything but the sky is drawn in (the sky is black).
 	pub mono: Option<u32>,
+	/// While `Some`, the first and one past the last row written, so a scene can learn where a shape reached.
+	pub rows: Option<(usize, usize)>,
 }
 
 impl Painter<'_> {
@@ -75,16 +77,34 @@ impl Painter<'_> {
 			return;
 		}
 		self.writes += x1 - x0;
+		self.reach(y);
 		let row = &mut self.out.px[y * self.out.w + x0..y * self.out.w + x1];
+		// The changed pixels as runs, split where more than a rectangle's cost of unchanged pixels lies between them: a long fill
+		// whose two ends moved is two small changes, not one long one.
 		let mut changed: Option<(usize, usize)> = None;
 		for (i, p) in row.iter_mut().enumerate() {
 			if *p != c {
 				*p = c;
-				changed = Some(changed.map_or((i, i), |(first, _)| (first, i)));
+				changed = match changed {
+					Some((first, last)) if i - last <= RECT_COST => Some((first, i)),
+					Some((first, last)) => {
+						self.grid.mark(y, x0 + first, x0 + last + 1);
+						Some((i, i))
+					}
+					None => Some((i, i)),
+				};
 			}
 		}
 		if let Some((first, last)) = changed {
 			self.grid.mark(y, x0 + first, x0 + last + 1);
+		}
+	}
+
+	#[inline]
+	fn reach(&mut self, y: usize) {
+		if let Some((first, end)) = &mut self.rows {
+			*first = (*first).min(y);
+			*end = (*end).max(y + 1);
 		}
 	}
 
@@ -96,6 +116,7 @@ impl Painter<'_> {
 		}
 		let i = y as usize * self.out.w + x as usize;
 		self.writes += 1;
+		self.reach(y as usize);
 		if self.out.px[i] != c {
 			self.out.px[i] = c;
 			self.grid.mark(y as usize, x as usize, x as usize + 1);
@@ -400,15 +421,16 @@ mod tests {
 	use super::*;
 	use crate::colour::luma;
 
-	fn paint(w: usize, h: usize, f: impl FnOnce(&mut Painter)) -> (Frame, DirtyGrid, usize) {
+	fn paint(w: usize, h: usize, f: impl FnOnce(&mut Painter)) -> (Frame, DirtyRows, usize) {
 		let mut out = Frame::new(w, h);
-		let mut grid = DirtyGrid::new(w, h);
+		let mut grid = DirtyRows::new(w, h);
 		let mut p = Painter {
 			out: &mut out,
 			grid: &mut grid,
 			writes: 0,
 			over: Vec::new(),
 			mono: None,
+			rows: None,
 		};
 		f(&mut p);
 		let writes = p.writes;
@@ -418,13 +440,14 @@ mod tests {
 	#[test]
 	fn the_painter_marks_only_what_changes() {
 		let mut out = Frame::new(64, 64);
-		let mut grid = DirtyGrid::new(64, 64);
+		let mut grid = DirtyRows::new(64, 64);
 		let mut p = Painter {
 			out: &mut out,
 			grid: &mut grid,
 			writes: 0,
 			over: Vec::new(),
 			mono: None,
+			rows: None,
 		};
 		p.fill(5, 0, 64, 0);
 		assert_eq!(p.grid.area(), 0, "the frame was already black");
@@ -435,7 +458,7 @@ mod tests {
 		p.blend(10, 50, 0xFFFFFF, 0);
 		assert_eq!(p.writes, 64 + 10 + 3 + 1);
 		let mut rects = Vec::new();
-		assert!(grid.rects(&mut rects, 8, 100));
+		assert!(grid.rects(&mut rects));
 		assert_eq!(rects.len(), 3);
 		assert_eq!(out.get(25, 5), 7);
 		assert_eq!(out.get(2, 40), 7);

@@ -1,133 +1,184 @@
-// Which parts of a frame changed, as a short list of rectangles a platform can copy instead of the whole frame (SAV-D98).
+// Which parts of a frame changed, as the rectangles a platform copies instead of the whole frame (SAV-D98, SAV-D106).
 //
 // (c) Copyright 2026 Liminal HQ, Scott Morris
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! A scene marks the runs of pixels it changed in a grid of 16 × 16 tiles; [`DirtyGrid::rects`] turns the marked tiles into a few
-//! rectangles. Copying a rectangle has a fixed cost, so the list is short: runs of tiles that line up are joined, and when there are
-//! still too many the two rectangles that waste the least area between them are joined, until the list fits. A frame that would still
-//! need most of its area, or whose changes are too scattered to join, is reported as "the whole frame".
+//! A scene marks the runs of pixels it changed, row by row; [`DirtyRows::rects`] turns them into rectangles. What a copy to the
+//! screen costs is almost all in the pixels: ReactOS writes its frame buffer uncached, about 90 ns a pixel in a KVM guest, against
+//! about 1 µs for the call itself (SAV-D106). So the rectangles hug the changed pixels: runs in a row closer than a copy's cost are
+//! joined, a run that sits nearly under a rectangle extends it when that wastes less than a copy's cost, and only when the rectangles
+//! would cost as much as the frame is the whole frame reported.
 
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::scene::Rect;
 
-/// The side of a tile, in pixels.
-pub const TILE: usize = 16;
+/// What one more rectangle costs a platform, in pixels copied: joining two changes is worth it when it copies fewer extra pixels than
+/// this.
+pub const RECT_COST: usize = 12;
 
-/// How many rectangles the tiles may make before they are given up as scattered (the whole frame is copied instead).
-const SCATTERED: usize = 48;
-
-pub struct DirtyGrid {
+pub struct DirtyRows {
 	w: usize,
 	h: usize,
-	cols: usize,
-	rows: usize,
-	flags: Vec<u8>,
+	/// The marked runs of each row, as `x0..x1`, in the order they were marked.
+	rows: Vec<Vec<(u32, u32)>>,
+	/// The rectangles open at the row being joined, kept between frames so that the list is reused.
+	open: Vec<(Rect, bool)>,
 }
 
-impl DirtyGrid {
-	pub fn new(w: usize, h: usize) -> DirtyGrid {
-		let (cols, rows) = (w.div_ceil(TILE).max(1), h.div_ceil(TILE).max(1));
-		DirtyGrid {
+impl DirtyRows {
+	pub fn new(w: usize, h: usize) -> DirtyRows {
+		DirtyRows {
 			w,
 			h,
-			cols,
-			rows,
-			flags: vec![0; cols * rows],
+			rows: vec![Vec::new(); h],
+			open: Vec::new(),
 		}
 	}
 
 	pub fn clear(&mut self) {
-		self.flags.fill(0);
+		for row in &mut self.rows {
+			row.clear();
+		}
 	}
 
 	/// Marks the pixels `x0..x1` of row `y`; a run outside the frame is clipped.
 	#[inline]
 	pub fn mark(&mut self, y: usize, x0: usize, x1: usize) {
-		if y >= self.h || x0 >= x1 || x0 >= self.w {
+		let x1 = x1.min(self.w);
+		if y >= self.h || x0 >= x1 {
 			return;
 		}
-		let row = (y / TILE) * self.cols;
-		let last = (x1.min(self.w) - 1) / TILE;
-		for flag in &mut self.flags[row + x0 / TILE..=row + last] {
-			*flag = 1;
+		let row = &mut self.rows[y];
+		// Runs usually come left to right: one that touches the last is folded into it at once.
+		if let Some(last) = row.last_mut()
+			&& x0 as u32 <= last.1 + RECT_COST as u32
+			&& x1 as u32 >= last.0
+		{
+			last.0 = last.0.min(x0 as u32);
+			last.1 = last.1.max(x1 as u32);
+			return;
 		}
+		row.push((x0 as u32, x1 as u32));
 	}
 
-	/// How much of the frame the marked tiles cover, in pixels.
-	pub fn area(&self) -> usize {
-		let mut total = 0;
-		for ty in 0..self.rows {
-			let height = ((ty + 1) * TILE).min(self.h) - ty * TILE;
-			for tx in 0..self.cols {
-				if self.flags[ty * self.cols + tx] != 0 {
-					total += height * (((tx + 1) * TILE).min(self.w) - tx * TILE);
-				}
+	/// Marks the pixels of row `y`, from column `x0`, where `new` differs from `old` (the same pixels as last shown), as runs split
+	/// where more than a rectangle's cost of equal pixels lies between two changes.
+	pub fn mark_changes(&mut self, y: usize, x0: usize, new: &[u32], old: &[u32]) {
+		let mut run: Option<(usize, usize)> = None;
+		for (i, (a, b)) in new.iter().zip(old).enumerate() {
+			if a != b {
+				run = match run {
+					Some((first, last)) if i - last <= RECT_COST => Some((first, i)),
+					Some((first, last)) => {
+						self.mark(y, x0 + first, x0 + last + 1);
+						Some((i, i))
+					}
+					None => Some((i, i)),
+				};
 			}
 		}
-		total
+		if let Some((first, last)) = run {
+			self.mark(y, x0 + first, x0 + last + 1);
+		}
 	}
 
-	/// Writes the changed areas as at most `max` rectangles into `out` (which is cleared first). Returns false when the whole frame
-	/// should be copied instead: the changes cover more than `whole_percent` of the frame, or are too scattered to join.
-	pub fn rects(&self, out: &mut Vec<Rect>, max: usize, whole_percent: usize) -> bool {
-		out.clear();
-		if self.area() * 100 > self.w * self.h * whole_percent {
-			return false;
-		}
-		for ty in 0..self.rows {
-			let (y0, y1) = (ty * TILE, ((ty + 1) * TILE).min(self.h));
-			let mut tx = 0;
-			while tx < self.cols {
-				if self.flags[ty * self.cols + tx] == 0 {
-					tx += 1;
-					continue;
+	/// Sorts each row's runs and joins those closer than a rectangle's cost.
+	fn settle(&mut self) {
+		for row in &mut self.rows {
+			if row.len() < 2 {
+				continue;
+			}
+			// An insertion sort: a row holds a few runs, mostly in order already, and it keeps the logon saver's file small.
+			for i in 1..row.len() {
+				let mut j = i;
+				while j > 0 && row[j - 1] > row[j] {
+					row.swap(j - 1, j);
+					j -= 1;
 				}
-				let start = tx;
-				while tx < self.cols && self.flags[ty * self.cols + tx] != 0 {
-					tx += 1;
-				}
-				let (x0, x1) = (start * TILE, (tx * TILE).min(self.w));
-				// A run that sits exactly under one in the row above extends it.
-				if let Some(above) = out.iter_mut().find(|r| r.x0 == x0 && r.x1 == x1 && r.y1 == y0) {
-					above.y1 = y1;
+			}
+			let mut n = 0;
+			for i in 1..row.len() {
+				if row[i].0 <= row[n].1 + RECT_COST as u32 {
+					row[n].1 = row[n].1.max(row[i].1);
 				} else {
-					out.push(Rect { x0, y0, x1, y1 });
+					n += 1;
+					row[n] = row[i];
 				}
 			}
-			if out.len() > SCATTERED {
-				out.clear();
-				return false;
-			}
+			row.truncate(n + 1);
 		}
-		while out.len() > max.max(1) {
-			let mut best = (usize::MAX, 0, 0);
-			for i in 0..out.len() {
-				for j in i + 1..out.len() {
-					let u = union(out[i], out[j]);
-					let waste = u.area().saturating_sub(out[i].area() + out[j].area());
-					if waste < best.0 {
-						best = (waste, i, j);
+	}
+
+	/// How many pixels the marked runs cover, once the close ones are joined.
+	pub fn area(&mut self) -> usize {
+		self.settle();
+		self.rows.iter().flatten().map(|&(a, b)| (b - a) as usize).sum()
+	}
+
+	/// Writes the changed areas as rectangles into `out` (which is cleared first). Returns false when the whole frame should be copied
+	/// instead, because the rectangles would cost as much.
+	pub fn rects(&mut self, out: &mut Vec<Rect>) -> bool {
+		out.clear();
+		self.settle();
+		let mut open = core::mem::take(&mut self.open);
+		open.clear();
+		for (y, row) in self.rows.iter().enumerate() {
+			for flag in open.iter_mut() {
+				flag.1 = false;
+			}
+			for &(a, b) in row {
+				let (x0, x1) = (a as usize, b as usize);
+				// The open rectangle this run extends most cheaply, if any extends it for less than a new rectangle costs.
+				let mut best: Option<(usize, usize)> = None;
+				for (i, (r, used)) in open.iter().enumerate() {
+					if *used || r.y1 != y || x1 + RECT_COST < r.x0 || r.x1 + RECT_COST < x0 {
+						continue;
+					}
+					let (ux0, ux1) = (r.x0.min(x0), r.x1.max(x1));
+					let waste = (ux1 - ux0) - (x1 - x0) + ((ux1 - ux0) - r.width()) * r.height();
+					if waste <= RECT_COST && best.is_none_or(|(_, w)| waste < w) {
+						best = Some((i, waste));
 					}
 				}
+				match best {
+					Some((i, _)) => {
+						let r = &mut open[i].0;
+						r.x0 = r.x0.min(x0);
+						r.x1 = r.x1.max(x1);
+						r.y1 = y + 1;
+						open[i].1 = true;
+					}
+					None => open.push((
+						Rect {
+							x0,
+							y0: y,
+							x1,
+							y1: y + 1,
+						},
+						true,
+					)),
+				}
 			}
-			let (_, i, j) = best;
-			out[i] = union(out[i], out[j]);
-			out.swap_remove(j);
+			// A rectangle no run of this row extended is finished.
+			let mut i = 0;
+			while i < open.len() {
+				if open[i].1 {
+					i += 1;
+				} else {
+					out.push(open.swap_remove(i).0);
+				}
+			}
 		}
-		let covered: usize = out.iter().map(Rect::area).sum();
-		covered * 100 <= self.w * self.h * whole_percent
-	}
-}
-
-fn union(a: Rect, b: Rect) -> Rect {
-	Rect {
-		x0: a.x0.min(b.x0),
-		y0: a.y0.min(b.y0),
-		x1: a.x1.max(b.x1),
-		y1: a.y1.max(b.y1),
+		out.extend(open.iter().map(|&(r, _)| r));
+		self.open = open;
+		let cost: usize = out.iter().map(|r| r.area() + RECT_COST).sum();
+		if cost >= self.w * self.h {
+			out.clear();
+			return false;
+		}
+		true
 	}
 }
 
@@ -135,47 +186,51 @@ fn union(a: Rect, b: Rect) -> Rect {
 mod tests {
 	use super::*;
 
+	fn covers(rects: &[Rect], x: usize, y: usize) -> bool {
+		rects.iter().any(|r| (r.x0..r.x1).contains(&x) && (r.y0..r.y1).contains(&y))
+	}
+
 	#[test]
-	fn a_marked_run_becomes_the_tiles_it_touches() {
-		let mut g = DirtyGrid::new(100, 50);
-		g.mark(20, 17, 33);
+	fn a_marked_run_becomes_its_own_pixels() {
+		let mut d = DirtyRows::new(100, 50);
+		d.mark(20, 17, 33);
 		let mut r = Vec::new();
-		assert!(g.rects(&mut r, 8, 100));
+		assert!(d.rects(&mut r));
 		assert_eq!(
 			r,
 			[Rect {
-				x0: 16,
-				y0: 16,
-				x1: 48,
-				y1: 32
+				x0: 17,
+				y0: 20,
+				x1: 33,
+				y1: 21
 			}]
 		);
-		// Runs outside the frame, empty runs and ends past the width are ignored or clipped.
-		g.clear();
-		g.mark(50, 0, 10);
-		g.mark(3, 5, 5);
-		g.mark(3, 90, 400);
-		assert!(g.rects(&mut r, 8, 100));
+		// Runs outside the frame and empty runs are ignored, and ends past the width are clipped.
+		d.clear();
+		d.mark(50, 0, 10);
+		d.mark(3, 5, 5);
+		d.mark(3, 90, 400);
+		assert!(d.rects(&mut r));
 		assert_eq!(
 			r,
 			[Rect {
-				x0: 80,
-				y0: 0,
+				x0: 90,
+				y0: 3,
 				x1: 100,
-				y1: 16
+				y1: 4
 			}]
 		);
 	}
 
 	#[test]
-	fn tiles_that_line_up_join_and_distant_ones_stay_apart() {
-		let mut g = DirtyGrid::new(256, 256);
+	fn runs_that_line_up_join_and_distant_ones_stay_apart() {
+		let mut d = DirtyRows::new(256, 256);
 		for y in 0..48 {
-			g.mark(y, 32, 64);
+			d.mark(y, 32, 64);
 		}
-		g.mark(200, 200, 210);
+		d.mark(200, 200, 210);
 		let mut r = Vec::new();
-		assert!(g.rects(&mut r, 8, 100));
+		assert!(d.rects(&mut r));
 		assert_eq!(r.len(), 2);
 		assert!(r.contains(&Rect {
 			x0: 32,
@@ -183,46 +238,106 @@ mod tests {
 			x1: 64,
 			y1: 48
 		}));
+		// Two runs a few pixels apart in a row are one rectangle; two far apart are two.
+		d.clear();
+		d.mark(10, 0, 10);
+		d.mark(10, 14, 20);
+		d.mark(10, 200, 210);
+		assert!(d.rects(&mut r));
+		assert_eq!(r.len(), 2);
 	}
 
 	#[test]
-	fn too_many_rectangles_are_joined_by_least_waste() {
-		let mut g = DirtyGrid::new(512, 512);
-		for k in 0..10 {
-			g.mark(k * 48, 0, 16);
-			g.mark(k * 48, 496, 512);
+	fn a_sloping_edge_is_followed_closely() {
+		// A diagonal line two pixels wide, as a ring's edge moving by two pixels makes it: the rectangles cost at most three
+		// quarters of one rectangle a row.
+		let mut d = DirtyRows::new(400, 400);
+		for y in 0..300 {
+			d.mark(y, y, y + 2);
 		}
 		let mut r = Vec::new();
-		assert!(g.rects(&mut r, 4, 100));
-		assert!(r.len() <= 4);
-		// Every marked pixel is inside some rectangle.
-		for k in 0..10 {
-			for x in [0, 511] {
+		assert!(d.rects(&mut r));
+		let cost: usize = r.iter().map(|q| q.area() + RECT_COST).sum();
+		assert!(
+			cost * 4 <= 300 * (2 + RECT_COST) * 3,
+			"{cost} for a 600-pixel edge in {} rectangles",
+			r.len()
+		);
+		for y in 0..300 {
+			assert!(covers(&r, y, y) && covers(&r, y + 1, y));
+		}
+	}
+
+	#[test]
+	fn a_big_change_is_the_whole_frame() {
+		let mut d = DirtyRows::new(320, 320);
+		for y in 0..320 {
+			d.mark(y, 0, 320);
+		}
+		let mut r = Vec::new();
+		assert!(!d.rects(&mut r));
+		assert!(r.is_empty());
+	}
+
+	#[test]
+	fn every_marked_pixel_is_inside_a_rectangle() {
+		let mut d = DirtyRows::new(200, 150);
+		let mut marked = Vec::new();
+		let mut seed = 12345u32;
+		for _ in 0..300 {
+			seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+			let y = (seed >> 8) as usize % 150;
+			let x0 = (seed >> 16) as usize % 200;
+			let x1 = (x0 + 1 + (seed as usize % 9)).min(200);
+			d.mark(y, x0, x1);
+			marked.push((y, x0, x1));
+		}
+		let mut r = Vec::new();
+		assert!(d.rects(&mut r));
+		for (y, x0, x1) in marked {
+			for x in x0..x1 {
+				assert!(covers(&r, x, y), "({x}, {y}) is outside every rectangle");
+			}
+		}
+		// No two rectangles overlap, so no pixel is copied twice.
+		for (i, a) in r.iter().enumerate() {
+			for b in &r[i + 1..] {
 				assert!(
-					r.iter()
-						.any(|q| (q.x0..q.x1).contains(&x) && (q.y0..q.y1).contains(&(k * 48)))
+					a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0,
+					"{a:?} overlaps {b:?}"
 				);
 			}
 		}
 	}
 
 	#[test]
-	fn a_big_or_scattered_change_is_the_whole_frame() {
-		let mut g = DirtyGrid::new(320, 320);
-		for y in 0..320 {
-			g.mark(y, 0, 200);
-		}
+	fn only_pixels_that_differ_from_what_was_shown_are_marked() {
+		let mut d = DirtyRows::new(200, 10);
+		let old = vec![7u32; 200];
+		let mut new = old.clone();
+		// Two changes 5 pixels apart join; one 100 pixels on is apart; a pixel drawn and drawn back is not a change.
+		new[10] = 1;
+		new[16] = 1;
+		new[116] = 2;
+		d.mark_changes(3, 0, &new, &old);
 		let mut r = Vec::new();
-		assert!(!g.rects(&mut r, 8, 50));
-		assert!(r.is_empty());
-		g.clear();
-		for k in 0..20 {
-			for j in 0..20 {
-				if (k + j) % 2 == 0 {
-					g.mark(k * 16, j * 16, j * 16 + 1);
+		assert!(d.rects(&mut r));
+		assert_eq!(
+			r,
+			[
+				Rect {
+					x0: 10,
+					y0: 3,
+					x1: 17,
+					y1: 4
+				},
+				Rect {
+					x0: 116,
+					y0: 3,
+					x1: 117,
+					y1: 4
 				}
-			}
-		}
-		assert!(!g.rects(&mut r, 8, 100));
+			]
+		);
 	}
 }

@@ -1,6 +1,7 @@
 // The logon saver's shell (SAV-D101 to SAV-D104): the full-screen and preview windows and the settings dialog with its live pane, all
-// running the one scene at the size of the place it draws in. A frame is drawn into one persistent buffer, copied into a memory
-// bitmap, and only the rectangles the scene reports changed are copied to the window.
+// running the one scene at the size of the place it draws in. A frame is drawn into one persistent buffer; inside the rectangles the
+// scene reports changed, only the pixels that differ from the memory bitmap (which holds what the window shows) are copied into it
+// and on to the window (SAV-D106).
 //
 // (c) Copyright 2026 Liminal HQ, Scott Morris
 // SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -9,8 +10,10 @@ use alloc::boxed::Box;
 use core::cell::Cell;
 use core::ffi::c_void;
 
+use alloc::vec::Vec;
 use savers_core::bands::SERIAL;
 use savers_core::colour::scale;
+use savers_core::dirty::DirtyRows;
 use savers_core::frame::Frame;
 use savers_core::palette::{Palette, PaletteId};
 use savers_core::scene::{Ctx, Rect, Scene};
@@ -38,8 +41,17 @@ const LONGEST_STEP: f64 = 0.5;
 const REFRESH: f64 = 30.0;
 const PANE_TIMER: usize = 1;
 
-/// Where a frame goes: a memory bitmap the frame is copied into, and from which rectangles are copied to a window. When the system
-/// will not make the bitmap, the whole frame is stretched to the window instead.
+/// What to copy to the window.
+#[derive(Clone, Copy)]
+pub enum Show<'a> {
+	/// The whole frame, whatever the window shows (the start, a repaint, the periodic refresh).
+	Whole,
+	/// The pixels that differ from what the window shows, looked for inside these rectangles (an empty list is the whole frame).
+	Changes(&'a [Rect]),
+}
+
+/// Where a frame goes: a memory bitmap that holds what the window shows, into which the changed pixels are copied, and from which
+/// rectangles are copied to a window. When the system will not make the bitmap, the whole frame is stretched to the window instead.
 pub struct Presenter {
 	memory: Handle,
 	bitmap: Handle,
@@ -47,6 +59,10 @@ pub struct Presenter {
 	bits: *mut u32,
 	width: usize,
 	height: usize,
+	changes: DirtyRows,
+	rects: Vec<Rect>,
+	/// The pixels and rectangles the last frame copied to the window.
+	copied: (usize, usize),
 }
 
 impl Presenter {
@@ -73,6 +89,9 @@ impl Presenter {
 			bits: bits.cast(),
 			width,
 			height,
+			changes: DirtyRows::new(width, height),
+			rects: Vec::new(),
+			copied: (0, 0),
 		};
 		if memory.is_null() || bitmap.is_null() || bits.is_null() {
 			p.release();
@@ -102,28 +121,62 @@ impl Presenter {
 		}
 	}
 
-	/// Copies the frame, or the given rectangles of it (an empty list is the whole frame), to the device context, dimmed by `fade`
-	/// (0 black to 256 as drawn). A fade is always the whole frame.
+	/// The pixels and rectangles the last `present` copied to the window.
+	pub fn copied(&self) -> (usize, usize) {
+		self.copied
+	}
+
+	/// Copies the frame to the device context, dimmed by `fade` (0 black to 256 as drawn): all of it, or only what changed. A fade is
+	/// always the whole frame.
 	///
 	/// # Safety
 	///
 	/// `dc` must be a live device context.
-	pub unsafe fn present(&mut self, dc: Handle, frame: &Frame, rects: &[Rect], fade: u32) {
+	pub unsafe fn present(&mut self, dc: Handle, frame: &Frame, show: Show, fade: u32) {
 		if frame.w != self.width || frame.h != self.height {
 			return;
 		}
-		if self.bits.is_null() {
-			saver::stretch(dc, frame.w as i32, frame.h as i32, frame.w, frame.h, &frame.px);
-			return;
-		}
-		let whole = [Rect {
+		let whole = Rect {
 			x0: 0,
 			y0: 0,
 			x1: frame.w,
 			y1: frame.h,
-		}];
-		let list: &[Rect] = if rects.is_empty() || fade < 256 { &whole } else { rects };
-		for r in list {
+		};
+		if self.bits.is_null() {
+			saver::stretch(dc, frame.w as i32, frame.h as i32, frame.w, frame.h, &frame.px);
+			self.copied = (frame.w * frame.h, 1);
+			return;
+		}
+		let mut rects = core::mem::take(&mut self.rects);
+		rects.clear();
+		match show {
+			Show::Changes(look) if fade >= 256 => {
+				// What the window shows is what the bitmap holds, so only the pixels that differ from it go to the screen, where each
+				// costs far more than comparing it here.
+				let look = if look.is_empty() {
+					core::slice::from_ref(&whole)
+				} else {
+					look
+				};
+				for r in look {
+					for y in r.y0..r.y1.min(frame.h) {
+						let row = y * frame.w;
+						let x1 = r.x1.min(frame.w);
+						// SAFETY: the bitmap holds `width * height` pixels, and the run is inside the frame.
+						let shown = unsafe { core::slice::from_raw_parts(self.bits.add(row + r.x0), x1 - r.x0) };
+						self.changes.mark_changes(y, r.x0, &frame.px[row + r.x0..row + x1], shown);
+					}
+				}
+				if !self.changes.rects(&mut rects) {
+					rects.clear();
+					rects.push(whole);
+				}
+				self.changes.clear();
+			}
+			_ => rects.push(whole),
+		}
+		let mut pixels = 0;
+		for r in &rects {
 			for y in r.y0..r.y1 {
 				let row = y * frame.w;
 				// SAFETY: the bitmap holds `width * height` pixels, and the rectangle is inside the frame the scene was made for.
@@ -137,6 +190,7 @@ impl Presenter {
 					}
 				}
 			}
+			pixels += r.area();
 			// SAFETY: both contexts are live and the rectangle is inside the bitmap.
 			unsafe {
 				sys::BitBlt(
@@ -152,6 +206,8 @@ impl Presenter {
 				);
 			}
 		}
+		self.copied = (pixels, rects.len());
+		self.rects = rects;
 	}
 }
 
@@ -237,8 +293,12 @@ impl Player {
 			if dc.is_null() {
 				return;
 			}
-			let rects = if self.whole { &[][..] } else { self.scene.dirty() };
-			self.presenter.present(dc, &self.frame, rects, fade);
+			let show = if self.whole {
+				Show::Whole
+			} else {
+				Show::Changes(self.scene.dirty())
+			};
+			self.presenter.present(dc, &self.frame, show, fade);
 			sys::ReleaseDC(window, dc);
 		}
 		self.whole = false;

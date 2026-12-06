@@ -23,7 +23,7 @@
 use alloc::vec::Vec;
 
 use super::logon_mark::{Mark, Mask, Painter, Pose, round};
-use crate::dirty::DirtyGrid;
+use crate::dirty::DirtyRows;
 use crate::frame::Frame;
 use crate::math::{TAU, floor, sin, sqrt};
 use crate::rng::hash32;
@@ -40,11 +40,6 @@ const SKY: u32 = BOOT[0];
 
 /// How long the start fades up from black, in seconds (SAV-D95). The platform applies it; the scene does not.
 pub const FADE_IN: f32 = 2.0;
-/// The most rectangles a frame reports before they are joined, and the share of the frame (percent) past which the whole frame is
-/// reported instead.
-pub const MAX_RECTS: usize = 12;
-pub const WHOLE_PERCENT: usize = 50;
-
 /// Which size of the scene to draw.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stage {
@@ -90,9 +85,20 @@ struct Look {
 	name_room: f32,
 }
 
+/// What the sun mark style drew last frame, so the next can leave alone the rows that cannot have changed: the glow's centre and
+/// radii, and the rows the mark and the name reached, as drawn and relative to the mark's centre row.
+#[derive(Clone, Copy, PartialEq)]
+struct Drawn {
+	glow: (i32, i32, [i32; 3]),
+	rows: (usize, usize),
+	relative: (i32, i32),
+}
+
 pub struct Logon {
 	look: Look,
-	grid: DirtyGrid,
+	/// The sun mark style's last frame, when the frame holds it.
+	drawn: Option<Drawn>,
+	grid: DirtyRows,
 	rects: Vec<Rect>,
 	first: bool,
 	writes: usize,
@@ -165,7 +171,8 @@ impl Logon {
 				name_room: name.as_ref().map_or(0.0, |m| 0.5 * s + m.h as f32),
 				name,
 			},
-			grid: DirtyGrid::new(w, h),
+			drawn: None,
+			grid: DirtyRows::new(w, h),
 			rects: Vec::new(),
 			first: true,
 			over: Vec::new(),
@@ -249,8 +256,11 @@ impl Look {
 		(cx, cy)
 	}
 
-	/// Style 0: the sun mark wanders a dark sky, carrying its own stepped glow.
-	fn sun_mark_wander(&self, p: &mut Painter, t: f64) {
+	/// Style 0: the sun mark wanders a dark sky, carrying its own stepped glow. Given what the frame holds from the last frame
+	/// (`before`), rows that only the glow reaches, and where the glow has not moved, are left as they are: between the glow's hops
+	/// that is most of the frame. Returns what it drew, or `None` when the mark reached a row it had left alone, and the frame must
+	/// be drawn again whole.
+	fn sun_mark_wander(&self, p: &mut Painter, t: f64, before: Option<Drawn>) -> Option<Drawn> {
 		let s = self.mark.size();
 		let pv = self.preview();
 		let (cx, cy) = self.mark_at(t);
@@ -282,7 +292,27 @@ impl Look {
 		let (gx, gy) = (round(gcx), round(gcy - 0.3 * s));
 		let radii = [round(3.1 * s * breathe), round(2.1 * s * breathe), round(1.45 * s * breathe)];
 		let tones = [BOOT[1], BOOT[2], BOOT[3]];
-		for y in 0..self.h {
+		let glow = (gx, gy, radii);
+		// The rows to draw: all of them, or, when the glow is where it was and no star sits on the sky, the rows the mark reached
+		// last frame and those it will reach now (its reach last time, moved with it, and a little room for the sun's rising).
+		let keep = before.filter(|b| b.glow == glow && p.over.is_empty());
+		let (redraw, here) = match keep {
+			Some(b) => {
+				let room = round(0.1 * s) + 2;
+				let a = (pose.cy + b.relative.0 - room).max(0) as usize;
+				let z = (pose.cy + b.relative.1 + room).max(0) as usize;
+				((b.rows.0.min(a), b.rows.1.max(z).min(self.h)), (a, z.min(self.h)))
+			}
+			None => ((0, self.h), (0, self.h)),
+		};
+		for y in redraw.0..redraw.1 {
+			// Rows between last frame's reach and this frame's that neither reaches are the glow's alone.
+			if keep.is_some()
+				&& !(here.0..here.1).contains(&y)
+				&& !(keep.map_or(0, |b| b.rows.0)..keep.map_or(0, |b| b.rows.1)).contains(&y)
+			{
+				continue;
+			}
 			let dy = y as f32 + 0.5 - gy as f32;
 			// The half-width of each disc on this row, outermost first; a disc that does not reach the row is absent, and so are the
 			// ones inside it.
@@ -312,12 +342,22 @@ impl Look {
 			}
 			p.fill(y, gx + half[0], self.w as i32, SKY);
 		}
+		p.rows = Some((usize::MAX, 0));
 		self.mark.draw(p, &pose);
 		if let Some(m) = &self.name {
 			let x = pose.cx - (m.w / 2) as i32;
 			let y = pose.cy + round(0.5 * s);
 			m.draw(p, x, y, self.name_strength(t));
 		}
+		let reached = p.rows.take().filter(|r| r.0 < r.1).unwrap_or((0, 0));
+		if keep.is_some() && reached.0 < reached.1 && (reached.0 < here.0 || reached.1 > here.1) {
+			return None;
+		}
+		Some(Drawn {
+			glow,
+			rows: reached,
+			relative: (reached.0 as i32 - pose.cy, reached.1 as i32 - pose.cy),
+		})
 	}
 
 	/// Style 1: a small sun on a horizon lets go of a stepped halo every few seconds; the halos rise as rings in the sky and spread
@@ -424,6 +464,7 @@ impl Scene for Logon {
 	fn render(&mut self, cx: &Ctx, out: &mut Frame) {
 		let Logon {
 			look,
+			drawn,
 			grid,
 			rects,
 			first,
@@ -441,16 +482,21 @@ impl Scene for Logon {
 			writes: 0,
 			over: core::mem::take(over),
 			mono: look.mono,
+			rows: None,
 		};
 		look.stars_at(t, &mut painter.over);
 		if look.style == 1 {
 			look.halo_ripples(&mut painter, t);
 		} else {
-			look.sun_mark_wander(&mut painter, t);
+			let before = if *first { None } else { *drawn };
+			*drawn = look.sun_mark_wander(&mut painter, t, before);
+			if drawn.is_none() {
+				*drawn = look.sun_mark_wander(&mut painter, t, None);
+			}
 		}
 		*writes = painter.writes;
 		*over = painter.over;
-		if *first || !grid.rects(rects, MAX_RECTS, WHOLE_PERCENT) {
+		if *first || !grid.rects(rects) {
 			rects.clear();
 		}
 		*first = false;
@@ -591,7 +637,11 @@ mod tests {
 								);
 							}
 						}
-						assert!(rects.len() <= MAX_RECTS);
+						let cost: usize = rects.iter().map(|r| r.area() + crate::dirty::RECT_COST).sum();
+						assert!(
+							cost < w * h,
+							"{name} {stage:?} at {t}: rectangles that cost more than the frame"
+						);
 						assert!(rects.iter().all(|r| r.x1 <= w && r.y1 <= h && r.x0 < r.x1 && r.y0 < r.y1));
 					}
 					// The same frame from a scene that has never drawn anything else.
@@ -605,6 +655,29 @@ mod tests {
 					before = now;
 				}
 			}
+		}
+	}
+
+	/// The sun mark style leaves alone the rows only the glow reaches between its hops; with the name line on, calm or not, a frame
+	/// drawn over the last ones still equals a fresh one, and draws much less than the frame between hops.
+	#[test]
+	fn rows_left_alone_between_hops_still_give_the_fresh_frame() {
+		for calm in [0, 1] {
+			let mut s = settings(0);
+			s.set(Key::NameLine, 1);
+			s.set(Key::Calm, calm);
+			let (w, h) = (640, 480);
+			let mut run = Run::new(&s, 11, w, h, Stage::Full);
+			let mut least = usize::MAX;
+			for step in 0..300 {
+				let t = 50.0 + step as f64 * 0.1;
+				let now = run.at(t).px.clone();
+				least = least.min(run.scene.pixels_written());
+				if step % 23 == 0 {
+					assert_eq!(Run::new(&s, 11, w, h, Stage::Full).at(t).px, now, "calm {calm} at {t}");
+				}
+			}
+			assert!(least < w * h / 2, "calm {calm}: at least {least} pixels drawn every frame");
 		}
 	}
 
@@ -839,7 +912,12 @@ mod tests {
 					for t in [0.0, 3.3, 61.0, 100_000.0] {
 						run.at(t);
 					}
-					assert!(run.scene.dirty().len() <= MAX_RECTS);
+					assert!(
+						run.scene
+							.dirty()
+							.iter()
+							.all(|r| r.x0 < r.x1 && r.x1 <= w && r.y0 < r.y1 && r.y1 <= h)
+					);
 				}
 			}
 		}

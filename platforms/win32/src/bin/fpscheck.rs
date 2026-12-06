@@ -15,7 +15,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::ffi::c_void;
 
-use afterglow_win32::{ExitProcess, Presenter};
+use afterglow_win32::{ExitProcess, Presenter, Show};
 use savers_core::bands::SERIAL;
 use savers_core::frame::Frame;
 use savers_core::palette::{Palette, PaletteId};
@@ -111,7 +111,7 @@ fn measure(kind: SaverKind, text: &mut String) {
 }
 
 /// The logon saver's frame loop as the shell runs it, flat out at 1024 x 768: the scene's frame, copied to the screen's own device
-/// context through the shell's memory bitmap, either the rectangles it reports changed (`dirty`) or the whole frame every time.
+/// context through the shell's memory bitmap, either the pixels that changed inside the rectangles it reports (`dirty`) or the whole frame every time.
 fn measure_logon(dirty: bool, text: &mut String) {
 	let (w, h) = (1024usize, 768usize);
 	let settings = Settings::defaults(SaverKind::Logon);
@@ -137,8 +137,8 @@ fn measure_logon(dirty: bool, text: &mut String) {
 				bands: &SERIAL,
 			};
 			scene.render(&cx, &mut frame);
-			let rects = if dirty { scene.dirty() } else { &[][..] };
-			presenter.present(dc, &frame, rects, 256);
+			let show = if dirty { Show::Changes(scene.dirty()) } else { Show::Whole };
+			presenter.present(dc, &frame, show, 256);
 			frames += 1;
 		}
 		let seconds = now() - begin;

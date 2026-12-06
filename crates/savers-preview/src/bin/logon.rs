@@ -10,9 +10,10 @@ use std::time::Instant;
 
 use savers_core::bands::SERIAL;
 use savers_core::colour::luma;
+use savers_core::dirty::DirtyRows;
 use savers_core::frame::Frame;
 use savers_core::palette::{Palette, PaletteId};
-use savers_core::scene::{Ctx, Scene};
+use savers_core::scene::{Ctx, Rect, Scene};
 use savers_core::scenes::logon::{Logon, Stage};
 use savers_core::settings::{Detail, SaverKind, Settings, fields};
 
@@ -167,14 +168,35 @@ fn cost(o: &Opts) {
 	let mut previous = frame.px.clone();
 	let (mut changed, mut changed_max) = (0usize, 0usize);
 	let mut writes_max = 0;
+	let mut refine = DirtyRows::new(w, h);
+	let mut rects = Vec::new();
 	for i in 1..=steps {
 		let t = 1000.0 + i as f64 / o.fps;
 		let begin = Instant::now();
 		draw(&mut scene, speed, t, &mut frame);
 		times.push(begin.elapsed().as_secs_f64());
 		writes_max = writes_max.max(scene.pixels_written());
-		let rects = scene.dirty();
-		let area = if rects.is_empty() {
+		// The platform looks only inside the scene's rectangles (or the whole frame) and copies what differs from what it last showed.
+		let whole_rect = [Rect {
+			x0: 0,
+			y0: 0,
+			x1: w,
+			y1: h,
+		}];
+		let look: &[Rect] = if scene.dirty().is_empty() {
+			&whole_rect
+		} else {
+			scene.dirty()
+		};
+		for r in look {
+			for y in r.y0..r.y1 {
+				let row = y * w;
+				refine.mark_changes(y, r.x0, &frame.px[row + r.x0..row + r.x1], &previous[row + r.x0..row + r.x1]);
+			}
+		}
+		let ok = refine.rects(&mut rects);
+		refine.clear();
+		let area = if !ok {
 			whole += 1;
 			w * h
 		} else {
@@ -192,8 +214,9 @@ fn cost(o: &Opts) {
 	let median = times[times.len() / 2] * 1e6;
 	let p95 = times[times.len() * 95 / 100] * 1e6;
 	let px = (w * h) as f64;
-	// A KVM guest copies a full 1024 x 768 frame in about 1.65 ms (2.1 ns a pixel), and a rectangle costs about 50 us more.
-	let guest_ms = |area: f64, rects: f64| median / 1000.0 + area * 2.1e-6 + rects * 0.05;
+	// ReactOS writes its frame buffer uncached: in a KVM guest a pixel copied to the screen costs about 88 ns and a rectangle about
+	// 1 us more, and the guest draws about as fast as the host (`logontime.exe`, SAV-D106).
+	let guest_ms = |area: f64, rects: f64| median / 1000.0 + area * 88e-6 + rects * 1e-3;
 	let n = steps as f64;
 	let rects_mean = rect_sum as f64 / (steps - whole).max(1) as f64;
 	let mean_area = copied as f64 / n;

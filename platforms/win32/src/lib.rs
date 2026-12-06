@@ -43,7 +43,7 @@ mod sys;
 mod waveout;
 
 #[cfg(all(windows, not(test)))]
-pub use logon::{LogonMake, Presenter, run_logon};
+pub use logon::{LogonMake, Presenter, Show, run_logon};
 #[cfg(all(windows, not(test)))]
 pub use saver::{MakeScene, MakeScore, run};
 #[cfg(all(windows, not(test)))]
